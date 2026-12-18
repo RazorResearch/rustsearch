@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Default browser prompt (Windows, Linux): rustsearch registers itself as a web browser
+  (per user) and, when it is not the default, offers to open the system setting, with an
+  option to never ask again. The Windows uninstaller removes the registration. Links and
+  HTML files passed on the command line now open in a tab.
+- Installers in every release: Windows setup (per-user, no administrator rights), Debian
+  package and AppImage for Linux, disk image for macOS. The Windows executable now has its
+  icon and version information.
+- The profile (cookies, logins, cache) moved to the user's local app data folder, so it no
+  longer depends on where the program is; the old profile next to the executable is copied
+  over automatically.
 - Dark interface based on `#39393b`.
 - Automatic updates from GitHub Releases (Windows), verified with SHA-256, with a restart
   button in the title bar; release workflow publishing Windows, Linux and macOS builds (x86_64 and Arm) on

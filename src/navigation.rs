@@ -35,6 +35,19 @@ pub fn resolve_input(input: &str) -> Url {
     search_url(input)
 }
 
+/// Resolves a command-line argument: an existing file (an HTML file opened from Explorer)
+/// becomes a `file://` URL, anything else goes through [`resolve_input`].
+pub fn resolve_launch_arg(arg: &str) -> Url {
+    let path = std::path::Path::new(arg);
+    if path.is_file()
+        && let Ok(absolute) = std::path::absolute(path)
+        && let Ok(url) = Url::from_file_path(absolute)
+    {
+        return url;
+    }
+    resolve_input(arg)
+}
+
 fn has_known_scheme(input: &str) -> bool {
     let lower = input.to_ascii_lowercase();
     ["http://", "https://", "file://", "about:", "data:"]
@@ -100,6 +113,22 @@ mod tests {
         let url = resolve_input("rust web browser");
         assert_eq!(url.host_str(), Some("duckduckgo.com"));
         assert_eq!(url.query(), Some("q=rust+web+browser"));
+    }
+
+    #[test]
+    fn launch_args_open_files_and_urls() {
+        let file =
+            std::env::temp_dir().join(format!("rustsearch-test-{}.html", std::process::id()));
+        std::fs::write(&file, "<p>hi</p>").unwrap();
+        let url = resolve_launch_arg(file.to_str().unwrap());
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(url.scheme(), "file");
+        assert!(url.path().ends_with(".html"));
+
+        assert_eq!(
+            resolve_launch_arg("https://example.com/").as_str(),
+            "https://example.com/"
+        );
     }
 
     #[test]

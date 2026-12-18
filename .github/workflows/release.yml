@@ -5,8 +5,9 @@ name: Release
 # The tag (v or V prefix) must match `version` in Cargo.toml. A tag with a suffix such as
 # v1.2.0-beta.1 is published as a pre-release, which installed browsers do not update to.
 #
-# Installed browsers find new releases through the GitHub API and update themselves
-# (see src/updater.rs), so the asset names below must not change.
+# Each platform gets its installer (built by cargo-packager, configured in Cargo.toml) and
+# the bare executable. Installed browsers find new releases through the GitHub API and update
+# themselves from the bare executables (see src/updater.rs), so their names must not change.
 
 on:
   push:
@@ -26,13 +27,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: rustsearch-windows-x86_64.exe, test: true }
-          - { os: windows-latest, target: aarch64-pc-windows-msvc, asset: rustsearch-windows-aarch64.exe, test: false }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: rustsearch-windows-x86_64.exe, test: true, formats: nsis }
+          - { os: windows-latest, target: aarch64-pc-windows-msvc, asset: rustsearch-windows-aarch64.exe, test: false, formats: nsis }
           # Ubuntu 22.04 keeps the required glibc old enough for most distributions.
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, asset: rustsearch-linux-x86_64, test: true }
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, asset: rustsearch-linux-aarch64, test: true }
-          - { os: macos-latest, target: aarch64-apple-darwin, asset: rustsearch-macos-aarch64, test: true }
-          - { os: macos-latest, target: x86_64-apple-darwin, asset: rustsearch-macos-x86_64, test: false }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, asset: rustsearch-linux-x86_64, test: true, formats: deb, appimage: true }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, asset: rustsearch-linux-aarch64, test: true, formats: deb }
+          - { os: macos-latest, target: aarch64-apple-darwin, asset: rustsearch-macos-aarch64, test: true, formats: dmg }
+          - { os: macos-latest, target: x86_64-apple-darwin, asset: rustsearch-macos-x86_64, test: false, formats: dmg }
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +55,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libfuse2
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -67,20 +68,38 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Package
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager
+
+      # Installers are written to dist/ (see [package.metadata.packager] in Cargo.toml).
+      - name: Build the installer (${{ matrix.formats }})
+        run: cargo packager --release --target ${{ matrix.target }} --formats ${{ matrix.formats }}
+
+      # The AppImage bundles WebKitGTK; if that ever fails, still publish everything else.
+      - name: Build the AppImage
+        if: matrix.appimage
+        continue-on-error: true
+        run: cargo packager --release --target ${{ matrix.target }} --formats appimage
+
+      - name: Add the bare executable and checksums
         shell: bash
         run: |
-          mkdir dist
+          mkdir -p dist
           exe="target/${{ matrix.target }}/release/rustsearch"
           [ -f "$exe.exe" ] && exe="$exe.exe"
           cp "$exe" "dist/${{ matrix.asset }}"
           cd dist
-          if command -v sha256sum > /dev/null; then
-            sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
-          else
-            shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
-          fi
-          cat "${{ matrix.asset }}.sha256"
+          for file in *; do
+            [ -f "$file" ] || continue
+            case "$file" in *.sha256) continue ;; esac
+            if command -v sha256sum > /dev/null; then
+              sha256sum "$file" > "$file.sha256"
+            else
+              shasum -a 256 "$file" > "$file.sha256"
+            fi
+          done
+          ls -l
 
       - uses: actions/upload-artifact@v4
         with:

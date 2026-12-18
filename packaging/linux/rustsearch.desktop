@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Web Browser
+GenericName[fr]=Navigateur web
+Comment=A small, native web browser written in Rust
+Comment[fr]=Un navigateur web léger écrit en Rust
+Exec={{exec}} %u
+Icon={{icon}}
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=rustsearch

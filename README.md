@@ -40,10 +40,33 @@ it easy to read, hack on and extend.
 - **Dark interface** built on a single graphite gray (`#39393b`) with an orange accent.
 - **Automatic updates** (Windows): new releases are downloaded from GitHub, checked against
   their SHA-256 checksum and installed in the background; a button offers to restart.
+- **Default browser prompt** (Windows, Linux): when rustsearch is not your default browser,
+  it offers to become it, with "Not now" and "Don't ask again". On Windows it registers
+  itself as a browser and opens the Settings page where you confirm (Windows does not let
+  apps change the default themselves); links and HTML files then open in rustsearch.
+  Installed builds only.
 - **Discord Rich Presence**: shows rustsearch on your Discord profile, with a link to this
   repository. The pages you visit are never sent to Discord.
 - **Native rendering** through the system web engine: WebView2 on Windows, WebKitGTK on
   Linux, WKWebView on macOS.
+
+## Install
+
+Download the installer for your system from the
+[latest release](https://github.com/RazorResearch/rustsearch/releases/latest):
+
+| System | File |
+|---|---|
+| Windows | `rustsearch_<version>_x64-setup.exe` (or `_arm64-setup.exe` on Arm PCs) |
+| Debian, Ubuntu | `rustsearch_<version>_amd64.deb` (or `_arm64.deb`), then `sudo apt install ./rustsearch_*.deb` |
+| Other Linux | `rustsearch_<version>_x86_64.AppImage`, then `chmod +x` and run it |
+| macOS | `rustsearch_<version>_aarch64.dmg` (Apple Silicon) or `_x64.dmg` (Intel) |
+
+The Windows installer needs no administrator rights: it installs for the current user in
+`%LOCALAPPDATA%\rustsearch` and adds a Start menu shortcut. Uninstall from Windows settings;
+your profile is kept unless you tick the option to delete it.
+
+Builds are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper warn on first launch.
 
 ## Getting started
 
@@ -93,6 +116,9 @@ uncovered around the webviews so the window can be resized from its edges.
 | [src/ui/shields.html](src/ui/shields.html) | Shields panel |
 | [src/discord.rs](src/discord.rs) | Discord Rich Presence |
 | [src/updater.rs](src/updater.rs) | Automatic updates from GitHub Releases |
+| [src/profile.rs](src/profile.rs) | Profile folder (cookies, logins, cache) |
+| [build.rs](build.rs) | Embeds the icon in the Windows executable |
+| [packaging/](packaging/) | Linux desktop entry used by the installers |
 | [src/ui/toolbar.html](src/ui/toolbar.html) | Toolbar and title bar UI |
 | [examples/export_icon.rs](examples/export_icon.rs) | Exports the app icon to `assets/*.png` |
 
@@ -102,7 +128,9 @@ uncovered around the webviews so the window can be resized from its edges.
 cargo test                        # unit tests
 cargo clippy --all-targets        # lints
 cargo fmt                         # formatting
-cargo run --example export_icon   # regenerate assets/icon*.png
+cargo run --example export_icon   # regenerate assets/icon*.png and icon.ico
+cargo install cargo-packager --locked
+cargo packager --release --formats nsis   # build the installer into dist/ (deb, appimage, dmg elsewhere)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
@@ -117,6 +145,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 - [ ] Private tabs
 - [ ] Persistent history and bookmarks
 - [x] Tab and address-bar keyboard shortcuts
+- [x] Offer to become the default browser
 - [ ] Configurable search engine
 - [ ] Downloads
 
@@ -142,7 +171,8 @@ Release builds check
 10 seconds after launch, then every 6 hours. When it is newer than the running version, the
 build for your platform is downloaded, verified against its `.sha256` checksum and swapped in
 for the running executable; a **Mettre à jour** button then restarts the browser on the new version.
-Debug builds (`cargo run`) never update. Set `RUSTSEARCH_NO_UPDATE=1` to turn updates off.
+Debug builds (`cargo run`) never update, nor do Linux packages (`.deb`, AppImage), which
+are updated by downloading the new version. Set `RUSTSEARCH_NO_UPDATE=1` to turn updates off.
 
 To publish a release:
 
@@ -151,8 +181,9 @@ To publish a release:
 2. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0` (`V0.2.0` works too).
    A tag with a suffix, such as `v0.3.0-beta.1`, is published as a pre-release, which
    installed browsers do not update to.
-3. The [Release workflow](.github/workflows/release.yml) runs the tests, builds every platform
-   and publishes the release once all builds succeed:
+3. The [Release workflow](.github/workflows/release.yml) runs the tests, builds every platform,
+   makes the installers listed in [Install](#install), and publishes the release once all
+   builds succeed. It also attaches the bare executables, which the updater uses:
 
 | Asset | Platform |
 |---|---|

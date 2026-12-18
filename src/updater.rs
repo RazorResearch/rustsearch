@@ -6,7 +6,9 @@
 //! version starts at the next launch; the toolbar offers to restart right away.
 //!
 //! Releases are produced by `.github/workflows/release.yml` when a `v*` tag is pushed.
-//! Updates are skipped in debug builds (`cargo run`) and when `RUSTSEARCH_NO_UPDATE` is set.
+//! Updates are skipped in debug builds (`cargo run`), when `RUSTSEARCH_NO_UPDATE` is set, and
+//! when the program cannot replace itself: a Linux package (updated by the package manager),
+//! an AppImage (read-only), or any folder the user cannot write to.
 
 use std::{fs, thread, time::Duration};
 
@@ -48,6 +50,10 @@ pub fn spawn(on_installed: impl Fn(String) + Send + 'static) {
     let Some(asset_name) = ASSET_NAME else {
         return;
     };
+    if !can_replace_itself() {
+        eprintln!("updater: this installation is updated by its package manager");
+        return;
+    }
 
     let spawned = thread::Builder::new()
         .name("updater".into())
@@ -110,6 +116,31 @@ fn check_and_install(asset_name: &str) -> anyhow::Result<Option<String>> {
 
     eprintln!("updater: installed {}", update.version);
     Ok(Some(update.version))
+}
+
+/// Whether the running executable can be swapped for a new one.
+fn can_replace_itself() -> bool {
+    if std::env::var_os("APPIMAGE").is_some() {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    if cfg!(target_os = "linux") && exe.starts_with("/usr") {
+        return false;
+    }
+    // The new executable is written next to the old one: the folder must be writable.
+    let Some(folder) = exe.parent() else {
+        return false;
+    };
+    let probe = folder.join(".rustsearch-update-check");
+    let writable = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .is_ok();
+    let _ = fs::remove_file(&probe);
+    writable
 }
 
 fn download(url: &str) -> anyhow::Result<Vec<u8>> {

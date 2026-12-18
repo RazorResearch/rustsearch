@@ -16,8 +16,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod chrome;
+mod default_browser;
 mod discord;
 mod navigation;
+mod profile;
 mod shields;
 mod tabs;
 mod updater;
@@ -38,7 +40,7 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Theme, Window, WindowBuilder},
 };
-use wry::{NewWindowResponse, PageLoadEvent, Rect, WebView, WebViewBuilder, dpi};
+use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder, dpi};
 
 /// Height of the toolbar webview: tab strip (38 px) + navigation bar (44 px).
 const TOOLBAR_HEIGHT: f64 = 82.0;
@@ -46,6 +48,11 @@ const TOOLBAR_HTML: &str = include_str!("ui/toolbar.html");
 const SHIELDS_HTML: &str = include_str!("ui/shields.html");
 const PANEL_WIDTH: f64 = 320.0;
 const PANEL_HEIGHT: f64 = 408.0;
+const DEFAULT_BROWSER_HTML: &str = include_str!("ui/default_browser.html");
+const PROMPT_WIDTH: f64 = 440.0;
+const PROMPT_HEIGHT: f64 = 176.0;
+/// Delay before asking to become the default browser, so the first page shows first.
+const PROMPT_DELAY: Duration = Duration::from_secs(2);
 
 /// Injected in every page:
 /// - asks for the page's cosmetic filters (CSS hiding ad slots), as early as possible, then
@@ -149,6 +156,12 @@ enum Command {
     ClosePanel,
     /// Restarts the browser to run an update that was already installed.
     RestartToUpdate,
+    /// From the default browser prompt: make rustsearch the default browser.
+    SetDefaultBrowser,
+    /// From the default browser prompt: close it, and maybe never ask again.
+    DismissDefaultPrompt {
+        never: bool,
+    },
     Drag,
     Minimize,
     Maximize,
@@ -210,6 +223,8 @@ enum UserEvent {
     ShieldsEngine(Vec<u8>),
     /// A new version was installed and runs after a restart (see `updater`).
     UpdateInstalled(String),
+    /// rustsearch is not the default browser: show the prompt.
+    AskDefaultBrowser,
 }
 
 struct Browser {
@@ -224,6 +239,10 @@ struct Browser {
     panel_closed_at: Option<Instant>,
     /// Version installed by the updater, waiting for a restart.
     update_ready: Option<String>,
+    /// Shared by every webview: the profile folder (cookies, logins, cache).
+    context: WebContext,
+    /// The "make rustsearch your default browser" prompt, while it is shown.
+    default_prompt: Option<WebView>,
 }
 
 fn main() -> Result<()> {
@@ -255,7 +274,8 @@ fn main() -> Result<()> {
         let _ = update_proxy.send_event(UserEvent::UpdateInstalled(version));
     });
 
-    let toolbar = build_toolbar(&window, proxy.clone())?;
+    let mut context = WebContext::new(profile::dir());
+    let toolbar = build_toolbar(&window, &mut context, proxy.clone())?;
     let mut browser = Browser {
         window,
         toolbar,
@@ -265,16 +285,30 @@ fn main() -> Result<()> {
         panel: None,
         panel_closed_at: None,
         update_ready: None,
+        context,
+        default_prompt: None,
     };
-    // `rustsearch <url or search>` opens that page instead of the home page.
+    // `rustsearch <url, file or search>` opens that page instead of the home page; this is
+    // also how links and HTML files reach rustsearch when it is the default browser.
     let start = std::env::args().nth(1).map_or_else(
         || navigation::HOME_URL.to_owned(),
-        |arg| navigation::resolve_input(&arg).into(),
+        |arg| navigation::resolve_launch_arg(&arg).into(),
     );
     browser.open_tab(&start)?;
     #[cfg(windows)]
     if let Some(tab) = browser.tabs.active() {
         log_err(shields::webview2::set_strict_tracking_prevention(&tab.view));
+    }
+
+    if default_browser::is_supported() {
+        default_browser::register();
+        let prompt_proxy = browser.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(PROMPT_DELAY);
+            if default_browser::should_ask() {
+                let _ = prompt_proxy.send_event(UserEvent::AskDefaultBrowser);
+            }
+        });
     }
 
     let mut resize_direction = None;
@@ -374,6 +408,7 @@ impl Browser {
             }
             UserEvent::ShieldsEngine(engine) => self.shields.borrow_mut().set_engine(&engine),
             UserEvent::UpdateInstalled(version) => self.update_ready = Some(version),
+            UserEvent::AskDefaultBrowser => log_err(self.open_default_prompt()),
             UserEvent::TitleChanged { tab, title } => {
                 if let Some(tab) = self.tabs.get_mut(tab) {
                     tab.title = title;
@@ -440,6 +475,16 @@ impl Browser {
             // The panel page has loaded: the `render` below fills it in.
             Command::PanelReady => {}
             Command::ClosePanel => self.close_panel(),
+            Command::SetDefaultBrowser => {
+                self.default_prompt = None;
+                default_browser::make_default();
+            }
+            Command::DismissDefaultPrompt { never } => {
+                self.default_prompt = None;
+                if never {
+                    default_browser::never_ask_again();
+                }
+            }
             Command::RestartToUpdate => {
                 // The executable on disk is already the new version.
                 match std::env::current_exe()
@@ -462,10 +507,38 @@ impl Browser {
     /// Opens `url` in a new tab placed after the active one, and shows it.
     fn open_tab(&mut self, url: &str) -> Result<()> {
         let id = self.tabs.next_id();
-        let webview = build_content(&self.window, self.proxy.clone(), &self.shields, id, url)?;
+        let webview = build_content(
+            &self.window,
+            &mut self.context,
+            self.proxy.clone(),
+            &self.shields,
+            id,
+            url,
+        )?;
         self.tabs.add(webview, url);
         self.show_active();
         self.render();
+        // A new webview is drawn above the older ones: bring the prompt back on top.
+        if self.default_prompt.take().is_some() {
+            log_err(self.open_default_prompt());
+        }
+        Ok(())
+    }
+
+    /// Shows the "make rustsearch your default browser" prompt below the toolbar, on the right.
+    fn open_default_prompt(&mut self) -> Result<()> {
+        let proxy = self.proxy.clone();
+        let prompt = webview_builder(&mut self.context)
+            .with_html(DEFAULT_BROWSER_HTML)
+            .with_bounds(default_prompt_bounds(&self.window))
+            .with_background_color(CHROME)
+            .with_ipc_handler(move |request| {
+                if let Ok(cmd) = serde_json::from_str::<Command>(request.body()) {
+                    let _ = proxy.send_event(UserEvent::Command(cmd));
+                }
+            })
+            .build_as_child(&self.window)?;
+        self.default_prompt = Some(prompt);
         Ok(())
     }
 
@@ -493,7 +566,7 @@ impl Browser {
             size: dpi::LogicalSize::new(PANEL_WIDTH, PANEL_HEIGHT).into(),
         };
         let proxy = self.proxy.clone();
-        let panel = webview_builder()
+        let panel = webview_builder(&mut self.context)
             .with_html(SHIELDS_HTML)
             .with_bounds(bounds)
             .with_background_color(CHROME)
@@ -524,6 +597,9 @@ impl Browser {
         log_err(self.toolbar.set_bounds(toolbar_bounds));
         for tab in self.tabs.iter() {
             log_err(tab.view.set_bounds(content_bounds));
+        }
+        if let Some(prompt) = &self.default_prompt {
+            log_err(prompt.set_bounds(default_prompt_bounds(&self.window)));
         }
         let js = format!("window.setMaximized({})", self.window.is_maximized());
         log_err(self.toolbar.evaluate_script(&js));
@@ -581,9 +657,10 @@ fn navigate(content: &WebView, cmd: Command) -> wry::Result<()> {
     }
 }
 
-/// A webview builder with the settings every webview of the window must share.
-fn webview_builder() -> WebViewBuilder<'static> {
-    let builder = WebViewBuilder::new();
+/// A webview builder with the settings every webview of the window must share: the same
+/// profile and, on Windows, the same browser arguments.
+fn webview_builder(context: &mut WebContext) -> WebViewBuilder<'_> {
+    let builder = WebViewBuilder::new_with_web_context(context);
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
@@ -607,9 +684,13 @@ fn cosmetic_js(css: &str) -> String {
     )
 }
 
-fn build_toolbar(window: &Window, proxy: EventLoopProxy<UserEvent>) -> Result<WebView> {
+fn build_toolbar(
+    window: &Window,
+    context: &mut WebContext,
+    proxy: EventLoopProxy<UserEvent>,
+) -> Result<WebView> {
     let (bounds, _) = layout(window);
-    let webview = webview_builder()
+    let webview = webview_builder(context)
         .with_html(TOOLBAR_HTML)
         .with_bounds(bounds)
         .with_background_color(CHROME)
@@ -627,6 +708,7 @@ fn build_toolbar(window: &Window, proxy: EventLoopProxy<UserEvent>) -> Result<We
 
 fn build_content(
     window: &Window,
+    context: &mut WebContext,
     proxy: EventLoopProxy<UserEvent>,
     shields: &Rc<RefCell<Shields>>,
     tab: TabId,
@@ -646,7 +728,7 @@ fn build_content(
     #[cfg(not(windows))]
     let _ = shields; // only used by the Windows request filter
 
-    let webview = webview_builder()
+    let webview = webview_builder(context)
         .with_url(url)
         .with_bounds(bounds)
         .with_initialization_script(PAGE_JS)
@@ -706,6 +788,21 @@ fn build_content(
     drop(navigating_to);
 
     Ok(webview)
+}
+
+/// Where the default browser prompt goes: below the toolbar, near the right edge.
+fn default_prompt_bounds(window: &Window) -> Rect {
+    let (toolbar, _) = layout(window);
+    let (dpi::Position::Logical(origin), dpi::Size::Logical(size)) =
+        (toolbar.position, toolbar.size)
+    else {
+        unreachable!("layout() returns logical bounds");
+    };
+    let left = (origin.x + size.width - PROMPT_WIDTH - 24.0).max(origin.x);
+    Rect {
+        position: dpi::LogicalPosition::new(left, origin.y + size.height + 8.0).into(),
+        size: dpi::LogicalSize::new(PROMPT_WIDTH, PROMPT_HEIGHT).into(),
+    }
 }
 
 /// Bounds of the toolbar and content webviews, in logical pixels. Outside a maximized
