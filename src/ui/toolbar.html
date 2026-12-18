@@ -4,57 +4,121 @@
 <meta charset="utf-8">
 <style>
   :root {
-    color-scheme: light dark;
-    /* Keep --bar in sync with CHROME_LIGHT / CHROME_DARK in main.rs. */
-    --bar: #f3f1ee;
-    --text: #2b2724;
-    --muted: #6f6862;
-    --hover: rgb(0 0 0 / .07);
-    --press: rgb(0 0 0 / .12);
-    --field: #ffffff;
-    --field-border: rgb(0 0 0 / .12);
-    --accent: #c8581f;
-    --secure: #3f7d4e;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bar: #1f1b18;
-      --text: #ece7e2;
-      --muted: #a39b94;
-      --hover: rgb(255 255 255 / .08);
-      --press: rgb(255 255 255 / .14);
-      --field: #2b2622;
-      --field-border: rgb(255 255 255 / .1);
-      --accent: #e06c2f;
-      --secure: #7fbf8c;
-    }
+    color-scheme: dark;
+    /* The interface is built on #39393b. Keep --strip in sync with CHROME in main.rs. */
+    --strip: #39393b;
+    --bar: #4a4a4d;
+    --text: #f0f0f2;
+    --muted: #a9a9ae;
+    --hover: rgb(255 255 255 / .08);
+    --press: rgb(255 255 255 / .14);
+    --field: #2e2e30;
+    --field-border: rgb(255 255 255 / .1);
+    --divider: rgb(255 255 255 / .16);
+    --accent: #e8743a;
+    --secure: #82c592;
   }
 
   html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
   body {
-    display: flex; align-items: center;
-    background: var(--bar); color: var(--text);
+    display: flex; flex-direction: column;
+    background: var(--strip); color: var(--text);
     font: 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   }
   svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  button { font: inherit; color: inherit; }
 
-  .logo { width: 18px; height: 18px; margin: 0 10px 0 14px; color: var(--accent); flex: none; }
+  /* ---- Tab strip / title bar ---- */
+  .strip { height: 38px; flex: none; display: flex; align-items: flex-end; }
+  .logo { width: 16px; height: 16px; margin: 0 10px 11px 14px; color: var(--accent); flex: none; }
 
-  .nav { display: flex; gap: 2px; flex: none; }
-  .nav button {
-    width: 34px; height: 32px; display: grid; place-items: center;
-    border: 0; border-radius: 8px; background: transparent; color: var(--text);
+  #tabs { display: flex; align-items: flex-end; min-width: 0; flex: 0 1 auto; height: 100%; }
+  .tab {
+    /* width: 220px also sets the size the strip asks for, so tabs only shrink when needed. */
+    position: relative; flex: 0 1 220px; width: 220px; min-width: 44px; height: 32px;
+    display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
+    border-radius: 8px 8px 0 0; box-sizing: border-box;
   }
-  .nav button svg { width: 18px; height: 18px; stroke-width: 1.75; }
-  .nav button:hover { background: var(--hover); }
-  .nav button:active { background: var(--press); }
+  .tab:hover { background: var(--hover); }
+  .tab.active { background: var(--bar); z-index: 1; }
+  .tab.dragging { z-index: 2; box-shadow: 0 -1px 6px rgb(0 0 0 / .18); }
+  .tab.dragging::before, .tab.dragging + .tab::before { display: none; }
+  /* Divider between two inactive tabs. */
+  .tab:not(.active) + .tab:not(.active)::before {
+    content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 1px; background: var(--divider);
+  }
+  .tab:hover::before, .tab:hover + .tab::before { display: none; }
+  .tab .favicon { width: 16px; height: 16px; flex: none; }
+  .tab .favicon img { width: 16px; height: 16px; display: block; }
+  .tab .favicon svg { width: 16px; height: 16px; stroke-width: 1.75; color: var(--muted); }
+  .tab .label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab .close {
+    width: 22px; height: 22px; flex: none; display: grid; place-items: center;
+    border: 0; border-radius: 6px; background: transparent; padding: 0;
+  }
+  .tab .close svg { width: 10px; height: 10px; stroke-width: 1.5; }
+  .tab .close:hover { background: var(--press); }
+  /* Narrow tabs: keep the icon, and the close button on the active tab only. */
+  .tab.narrow { padding: 0; justify-content: center; }
+  .tab.narrow .label, .tab.narrow:not(.active) .close { display: none; }
+  .tab.narrow.active .favicon { display: none; }
 
-  .spacer { flex: 1 1 24px; align-self: stretch; min-width: 16px; }
+  .spinner {
+    width: 14px; height: 14px; margin: 1px; box-sizing: border-box; border-radius: 50%;
+    border: 2px solid var(--divider); border-top-color: var(--accent);
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #new-tab {
+    width: 30px; height: 30px; margin: 0 0 3px 4px; flex: none; display: grid; place-items: center;
+    border: 0; border-radius: 8px; background: transparent;
+  }
+  #new-tab svg { width: 16px; height: 16px; stroke-width: 1.75; }
+  #new-tab:hover { background: var(--hover); }
+  #new-tab:active { background: var(--press); }
+
+  .drag { flex: 1 1 0; min-width: 40px; align-self: stretch; }
+
+  #update {
+    display: none; align-items: center; gap: 6px; height: 26px; margin: 0 8px 6px 0; padding: 0 12px 0 9px;
+    flex: none; border: 0; border-radius: 13px; background: var(--accent); color: #fff; font-weight: 600;
+  }
+  #update.visible { display: flex; }
+  #update svg { width: 15px; height: 15px; stroke-width: 2.25; }
+  #update:hover { filter: brightness(1.1); }
+
+  .window { display: flex; align-self: stretch; flex: none; }
+  .window button { width: 46px; display: grid; place-items: center; border: 0; background: transparent; }
+  .window button svg { width: 10px; height: 10px; stroke-width: 1; stroke-linecap: square; stroke-linejoin: miter; }
+  .window button:hover { background: var(--hover); }
+  .window button:active { background: var(--press); }
+  .window #close:hover { background: #c42b1c; color: #fff; }
+  .window #close:active { background: #b22a1d; color: #fff; }
+  #restore-icon { display: none; }
+  body.maximized #maximize-icon { display: none; }
+  body.maximized #restore-icon { display: block; }
+
+  /* ---- Navigation bar ---- */
+  .navbar {
+    height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px;
+    background: var(--bar); border-bottom: 1px solid var(--field-border); box-sizing: border-box;
+  }
+  .navbar > button {
+    width: 34px; height: 32px; flex: none; display: grid; place-items: center;
+    border: 0; border-radius: 8px; background: transparent;
+  }
+  .navbar > button svg { width: 18px; height: 18px; stroke-width: 1.75; }
+  .navbar > button:hover { background: var(--hover); }
+  .navbar > button:active { background: var(--press); }
+  #stop-icon { display: none; }
+  body.loading #reload-icon { display: none; }
+  body.loading #stop-icon { display: block; }
 
   form {
-    flex: 0 1 760px; min-width: 120px; height: 32px;
+    flex: 1; min-width: 120px; height: 32px; margin-left: 6px;
     display: flex; align-items: center; gap: 8px; padding: 0 12px;
-    border-radius: 8px; border: 1px solid var(--field-border); background: var(--field);
+    border-radius: 16px; border: 1px solid var(--field-border); background: var(--field);
   }
   form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   #site-icon { width: 15px; height: 15px; flex: none; color: var(--muted); stroke-width: 2; }
@@ -66,31 +130,54 @@
   }
   input::placeholder { color: var(--muted); }
 
-  .window { display: flex; align-self: stretch; flex: none; }
-  .window button {
-    width: 46px; display: grid; place-items: center;
-    border: 0; background: transparent; color: var(--text);
+  #shields {
+    position: relative; width: 38px; height: 32px; margin-left: 4px; flex: none;
+    display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent;
+    color: var(--accent);
   }
-  .window button svg { width: 10px; height: 10px; stroke-width: 1; stroke-linecap: square; stroke-linejoin: miter; }
-  .window button:hover { background: var(--hover); }
-  .window button:active { background: var(--press); }
-  .window #close:hover { background: #c42b1c; color: #fff; }
-  .window #close:active { background: #b22a1d; color: #fff; }
-
-  #restore-icon { display: none; }
-  body.maximized #maximize-icon { display: none; }
-  body.maximized #restore-icon { display: block; }
-  #stop-icon { display: none; }
-  body.loading #reload-icon { display: none; }
-  body.loading #stop-icon { display: block; }
+  #shields svg { width: 20px; height: 20px; stroke-width: 1.75; }
+  #shields:hover { background: var(--hover); }
+  #shields:active { background: var(--press); }
+  #shields.off { color: var(--muted); }
+  #shields.hidden { display: none; }
+  #shields-count {
+    position: absolute; right: 1px; bottom: 2px; min-width: 15px; height: 15px; padding: 0 4px;
+    box-sizing: border-box; border-radius: 8px; background: var(--accent); color: #fff;
+    font-size: 10px; font-weight: 600; line-height: 15px; text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  #shields.off #shields-count, #shields-count:empty { display: none; }
 </style>
 </head>
-<body data-drag>
-  <svg class="logo" viewBox="0 0 24 24" stroke-width="2.5" aria-hidden="true" data-drag>
-    <circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5"/>
-  </svg>
+<body>
+  <div class="strip" data-drag>
+    <svg class="logo" viewBox="0 0 24 24" stroke-width="2.5" aria-hidden="true">
+      <circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5"/>
+    </svg>
+    <div id="tabs" role="tablist"></div>
+    <button id="new-tab" title="Nouvel onglet (Ctrl+T)" aria-label="Nouvel onglet">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+    </button>
+    <div class="drag"></div>
+    <button id="update" title="Une nouvelle version est installée : redémarrer pour l'utiliser">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+      <span id="update-label">Redémarrer</span>
+    </button>
+    <div class="window">
+      <button id="minimize" title="Réduire" aria-label="Réduire">
+        <svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg>
+      </button>
+      <button id="maximize" title="Agrandir" aria-label="Agrandir">
+        <svg id="maximize-icon" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg>
+        <svg id="restore-icon" viewBox="0 0 10 10"><path d="M2.5 2.5V.5h7v7h-2"/><rect x=".5" y="2.5" width="7" height="7"/></svg>
+      </button>
+      <button id="close" title="Fermer" aria-label="Fermer">
+        <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10"/></svg>
+      </button>
+    </div>
+  </div>
 
-  <nav class="nav">
+  <div class="navbar">
     <button id="back" title="Précédent" aria-label="Précédent">
       <svg viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></svg>
     </button>
@@ -104,41 +191,32 @@
     <button id="home" title="Accueil" aria-label="Accueil">
       <svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
     </button>
-  </nav>
-
-  <div class="spacer" data-drag></div>
-
-  <form id="bar">
-    <svg id="site-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
-    <input id="address" type="text" spellcheck="false" autocomplete="off"
-           placeholder="Rechercher ou saisir une adresse" aria-label="Adresse">
-  </form>
-
-  <div class="spacer" data-drag></div>
-
-  <div class="window">
-    <button id="minimize" title="Réduire" aria-label="Réduire">
-      <svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg>
-    </button>
-    <button id="maximize" title="Agrandir" aria-label="Agrandir">
-      <svg id="maximize-icon" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg>
-      <svg id="restore-icon" viewBox="0 0 10 10"><path d="M2.5 2.5V.5h7v7h-2"/><rect x=".5" y="2.5" width="7" height="7"/></svg>
-    </button>
-    <button id="close" title="Fermer" aria-label="Fermer">
-      <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10"/></svg>
+    <form id="bar">
+      <svg id="site-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
+      <input id="address" type="text" spellcheck="false" autocomplete="off"
+             placeholder="Rechercher ou saisir une adresse" aria-label="Adresse">
+    </form>
+    <button id="shields" title="Boucliers" aria-label="Boucliers">
+      <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.9 7 9.5 4.1-1.6 7-5.2 7-9.5V6z"/></svg>
+      <span id="shields-count"></span>
     </button>
   </div>
 
 <script>
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
-  const address = document.getElementById("address");
-  const siteIcon = document.getElementById("site-icon");
+  const $ = (id) => document.getElementById(id);
+  const address = $("address");
+  const siteIcon = $("site-icon");
+  const tabsEl = $("tabs");
 
   const ICONS = {
     secure: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     insecure: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v4.5"/><path d="M12 16h.01"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
   };
+  const GLOBE = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.5 2.4 3.6 5.2 3.6 8.5s-1.1 6.1-3.6 8.5c-2.5-2.4-3.6-5.2-3.6-8.5S9.5 5.9 12 3.5z"/></svg>';
+  const CLOSE = '<svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1 1 9"/></svg>';
+
   let currentUrl = "";
 
   function showSiteIcon(kind) {
@@ -150,17 +228,189 @@
     if (url.startsWith("http://")) return "insecure";
     return "search";
   }
+  function hostOf(url) {
+    try { return new URL(url).host; } catch { return ""; }
+  }
+  function tabTitle(tab) {
+    return tab.title || hostOf(tab.url) || "Nouvel onglet";
+  }
   showSiteIcon("search");
 
-  // Navigation and window buttons.
-  document.getElementById("reload").addEventListener("click", () =>
-    send({ cmd: document.body.classList.contains("loading") ? "stop" : "reload" }));
-  for (const id of ["back", "forward", "home", "minimize", "maximize", "close"]) {
-    document.getElementById(id).addEventListener("click", () => send({ cmd: id }));
+  // ---- Tabs ----
+
+  /** Keyed by tab id, so re-rendering does not reload favicons. */
+  const tabEls = new Map();
+
+  function createTab(id) {
+    const el = document.createElement("div");
+    el.className = "tab";
+    el.setAttribute("role", "tab");
+    el.innerHTML = `<span class="favicon"></span><span class="label"></span>
+      <button class="close" title="Fermer l'onglet (Ctrl+W)" aria-label="Fermer l'onglet">${CLOSE}</button>`;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button === 0 && !e.target.closest(".close")) {
+        send({ cmd: "selecttab", id });
+        startTabDrag(el, id, e);
+      }
+      if (e.button === 1) { e.preventDefault(); send({ cmd: "closetab", id }); }
+    });
+    el.querySelector(".close").addEventListener("click", () => send({ cmd: "closetab", id }));
+    return el;
   }
 
-  // Address bar.
-  document.getElementById("bar").addEventListener("submit", (e) => {
+  function updateFavicon(el, tab) {
+    const slot = el.querySelector(".favicon");
+    const host = /^https?:/.test(tab.url) ? hostOf(tab.url) : "";
+    const key = tab.loading ? "loading" : host;
+    if (slot.dataset.key === key) return;
+    slot.dataset.key = key;
+    if (tab.loading) {
+      slot.innerHTML = '<div class="spinner"></div>';
+    } else if (host) {
+      const img = new Image();
+      img.alt = "";
+      img.onerror = () => { slot.innerHTML = GLOBE; };
+      img.src = `${new URL(tab.url).origin}/favicon.ico`;
+      slot.replaceChildren(img);
+    } else {
+      slot.innerHTML = GLOBE;
+    }
+  }
+
+  // ---- Reordering tabs by drag and drop ----
+
+  /** The tab being dragged, or null. */
+  let drag = null;
+
+  function startTabDrag(el, id, e) {
+    el.setPointerCapture(e.pointerId);
+    drag = { el, id, pointerId: e.pointerId, startX: e.clientX, moved: false };
+  }
+
+  /** Slides `el` from where it was drawn (`before`) to its new place. */
+  function animateShift(el, before) {
+    const dx = before - el.getBoundingClientRect().left;
+    if (!dx) return;
+    el.style.transition = "none";
+    el.style.transform = `translateX(${dx}px)`;
+    requestAnimationFrame(() => {
+      el.style.transition = "transform 150ms ease";
+      el.style.transform = "";
+    });
+  }
+
+  document.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const { el } = drag;
+    if (!drag.moved) {
+      if (Math.abs(e.clientX - drag.startX) < 5) return;
+      drag.moved = true;
+      drag.grabOffset = drag.startX - el.getBoundingClientRect().left;
+      el.classList.add("dragging");
+    }
+
+    // Keep the tab under the cursor, inside the strip.
+    const strip = tabsEl.getBoundingClientRect();
+    const width = el.offsetWidth;
+    const left = Math.min(Math.max(e.clientX - drag.grabOffset, strip.left), strip.right - width);
+    const center = left + width / 2;
+
+    // Swap with a neighbour once the dragged tab's centre passes the neighbour's centre.
+    const prev = el.previousElementSibling;
+    const next = el.nextElementSibling;
+    const middle = (n) => { const r = n.getBoundingClientRect(); return r.left + r.width / 2; };
+    if (next && center > middle(next)) {
+      const before = next.getBoundingClientRect().left;
+      el.before(next);
+      animateShift(next, before);
+    } else if (prev && center < middle(prev)) {
+      const before = prev.getBoundingClientRect().left;
+      el.after(prev);
+      animateShift(prev, before);
+    }
+
+    el.style.transition = "none";
+    // offsetLeft ignores transforms: it is where the tab would be drawn without one.
+    el.style.transform = `translateX(${left - el.offsetLeft}px)`;
+  });
+
+  function endTabDrag(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const { el, id, moved } = drag;
+    drag = null;
+    if (!moved) return;
+    const before = el.getBoundingClientRect().left;
+    el.classList.remove("dragging");
+    el.style.transform = "";
+    animateShift(el, before);
+    send({ cmd: "movetab", id, index: [...tabsEl.children].indexOf(el) });
+  }
+  document.addEventListener("pointerup", endTabDrag);
+  document.addEventListener("pointercancel", endTabDrag);
+
+  function layoutTabs() {
+    for (const el of tabEls.values()) el.classList.toggle("narrow", el.offsetWidth < 90);
+  }
+  new ResizeObserver(layoutTabs).observe(tabsEl);
+
+  // Called from Rust with the full tab list.
+  window.renderTabs = ({ tabs, active, shields, update }) => {
+    renderShields(shields);
+    $("update").classList.toggle("visible", !!update);
+    if (update) $("update-label").textContent = `Mettre à jour (v${update})`;
+    const ids = new Set(tabs.map((t) => t.id));
+    for (const [id, el] of tabEls) {
+      if (!ids.has(id)) { el.remove(); tabEls.delete(id); }
+    }
+    tabs.forEach((tab, index) => {
+      let el = tabEls.get(tab.id);
+      if (!el) { el = createTab(tab.id); tabEls.set(tab.id, el); }
+      // While a tab is being dragged, the strip's order is the one on screen.
+      if (!drag?.moved && tabsEl.children[index] !== el) {
+        tabsEl.insertBefore(el, tabsEl.children[index] ?? null);
+      }
+      const title = tabTitle(tab);
+      el.querySelector(".label").textContent = title;
+      el.title = title;
+      el.classList.toggle("active", tab.id === active);
+      el.setAttribute("aria-selected", tab.id === active);
+      updateFavicon(el, tab);
+
+      if (tab.id === active) {
+        document.body.classList.toggle("loading", tab.loading);
+        setAddress(tab.url);
+      }
+    });
+    layoutTabs();
+  };
+
+  // ---- Shields button ----
+
+  function renderShields({ supported, site, enabled, blocked }) {
+    const button = $("shields");
+    button.classList.toggle("hidden", !supported);
+    button.classList.toggle("off", !site || !enabled);
+    $("shields-count").textContent = site && enabled && blocked > 0 ? (blocked > 99 ? "99+" : blocked) : "";
+    button.title = !site ? "Boucliers"
+      : enabled ? `Boucliers activés : ${blocked} élément(s) bloqué(s)`
+      : "Boucliers désactivés pour ce site";
+  }
+  $("shields").addEventListener("click", () =>
+    send({ cmd: "shields", x: $("shields").getBoundingClientRect().right }));
+
+  // ---- Address bar ----
+
+  function setAddress(url) {
+    const shown = url === "about:blank" ? "" : url;
+    if (shown === currentUrl) return;
+    currentUrl = shown;
+    if (document.activeElement !== address) {
+      address.value = shown;
+      showSiteIcon(iconForUrl(shown));
+    }
+  }
+
+  $("bar").addEventListener("submit", (e) => {
     e.preventDefault();
     send({ cmd: "navigate", input: address.value });
     address.blur();
@@ -170,27 +420,45 @@
     address.value = currentUrl;
     showSiteIcon(currentUrl ? iconForUrl(currentUrl) : "search");
   });
-  address.addEventListener("keydown", (e) => { if (e.key === "Escape") address.blur(); });
+  window.focusAddress = () => { address.focus(); address.select(); };
 
-  // Title bar: drag empty areas to move, double-click to maximize.
+  // ---- Buttons and shortcuts ----
+
+  $("reload").addEventListener("click", () =>
+    send({ cmd: document.body.classList.contains("loading") ? "stop" : "reload" }));
+  $("new-tab").addEventListener("click", () => send({ cmd: "newtab" }));
+  $("update").addEventListener("click", () => send({ cmd: "restarttoupdate" }));
+  for (const id of ["back", "forward", "home", "minimize", "maximize", "close"]) {
+    $(id).addEventListener("click", () => send({ cmd: id }));
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.activeElement === address) { address.blur(); return; }
+    let cmd = null;
+    if (e.key === "F5") cmd = "reload";
+    else if (e.ctrlKey && !e.altKey) {
+      const key = e.key.toLowerCase();
+      cmd = key === "t" ? "newtab"
+        : key === "w" ? "closetab"
+        : key === "r" ? "reload"
+        : key === "l" ? "focusaddress"
+        : key === "tab" ? (e.shiftKey ? "prevtab" : "nexttab")
+        : null;
+    }
+    if (cmd) { e.preventDefault(); send({ cmd }); }
+  });
+
+  // ---- Title bar: drag empty areas to move, double-click to maximize ----
+
   document.addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || !e.target.closest("[data-drag]") || e.target.closest("button, form")) return;
+    if (e.button !== 0 || !e.target.closest("[data-drag]") || e.target.closest(".tab, button")) return;
     e.preventDefault();
     send({ cmd: e.detail === 2 ? "maximize" : "drag" });
   });
 
-  // Called from Rust.
-  window.setAddress = (url) => {
-    currentUrl = url;
-    if (document.activeElement !== address) {
-      address.value = url;
-      showSiteIcon(iconForUrl(url));
-    }
-  };
-  window.setLoading = (loading) => document.body.classList.toggle("loading", loading);
   window.setMaximized = (maximized) => {
     document.body.classList.toggle("maximized", maximized);
-    const button = document.getElementById("maximize");
+    const button = $("maximize");
     button.title = button.ariaLabel = maximized ? "Niveau inférieur" : "Agrandir";
   };
 </script>

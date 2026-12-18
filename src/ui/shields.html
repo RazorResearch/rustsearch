@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    color-scheme: dark;
+    /* Same palette as the toolbar, built on #39393b. */
+    --bg: #4a4a4d; --text: #f0f0f2; --muted: #a9a9ae; --line: rgb(255 255 255 / .1);
+    --card: #39393b; --accent: #e8743a; --off: #6e6e73; --ok: #82c592;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
+  body {
+    box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    font: 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 16px 16px 14px; }
+  #shield { width: 30px; height: 30px; flex: none; color: var(--accent); stroke-width: 1.75; }
+  body.off #shield { color: var(--off); }
+  .site { flex: 1; min-width: 0; }
+  #site { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status { color: var(--muted); margin-top: 2px; }
+  #status b { color: var(--text); font-weight: 600; }
+
+  /* Toggle switch */
+  .switch { position: relative; width: 44px; height: 24px; flex: none; }
+  .switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .switch span {
+    position: absolute; inset: 0; border-radius: 12px; background: var(--off); transition: background .15s;
+    pointer-events: none;
+  }
+  .switch span::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; transition: transform .15s;
+  }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(20px); }
+  .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .switch input:disabled { cursor: default; }
+
+  .count {
+    margin: 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--card);
+    display: flex; align-items: baseline; gap: 10px;
+  }
+  #blocked { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #blocked-label { color: var(--muted); }
+
+  h2 { margin: 16px 16px 6px; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+  ul { list-style: none; margin: 0; padding: 0 16px 14px; }
+  li { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+  li svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--ok); stroke-width: 2.25; }
+  li.off svg { color: var(--off); }
+  li.off { color: var(--muted); }
+</style>
+</head>
+<body>
+  <header>
+    <svg id="shield" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3 5 6v5.5c0 4.3 2.9 7.9 7 9.5 4.1-1.6 7-5.2 7-9.5V6z"/><path d="m9 12 2 2 4-4"/>
+    </svg>
+    <div class="site">
+      <div id="site"></div>
+      <div id="status"></div>
+    </div>
+    <label class="switch" title="Activer ou désactiver les boucliers pour ce site">
+      <input id="toggle" type="checkbox" role="switch" aria-label="Boucliers pour ce site">
+      <span></span>
+    </label>
+  </header>
+
+  <div class="count">
+    <span id="blocked">0</span>
+    <span id="blocked-label">pubs et traqueurs bloqués</span>
+  </div>
+
+  <h2>SUR CE SITE</h2>
+  <ul id="site-protections"></ul>
+
+  <h2>PARTOUT</h2>
+  <ul>
+    <li><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Liens nettoyés du pistage (utm, fbclid…)</li>
+    <li><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Signal « Ne pas me pister » (GPC)</li>
+    <li><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>IP locale masquée (WebRTC)</li>
+    <li><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Anti-pistage d'Edge : strict</li>
+  </ul>
+
+<script>
+  const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const $ = (id) => document.getElementById(id);
+  const CHECK = '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  const CROSS = '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+
+  $("toggle").addEventListener("change", () => send({ cmd: "toggleshields" }));
+  window.addEventListener("blur", () => send({ cmd: "closepanel" }));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") send({ cmd: "closepanel" }); });
+
+  // Called from Rust.
+  window.renderPanel = ({ site, enabled, blocked, ready }) => {
+    document.body.classList.toggle("off", !enabled);
+    $("site").textContent = site || "Page interne";
+    $("toggle").checked = enabled;
+    $("toggle").disabled = !site;
+    $("status").innerHTML = !site
+      ? "Les boucliers s'appliquent aux sites web"
+      : `Boucliers <b>${enabled ? "activés" : "désactivés"}</b> pour ce site`;
+    $("blocked").textContent = blocked;
+    $("blocked-label").textContent = !ready
+      ? "listes de filtres en chargement…"
+      : blocked === 1 ? "pub ou traqueur bloqué" : "pubs et traqueurs bloqués";
+
+    const items = [
+      "Publicités bloquées (EasyList)",
+      "Traqueurs bloqués (EasyPrivacy)",
+      "Emplacements publicitaires masqués",
+    ];
+    $("site-protections").innerHTML = items
+      .map((text) => `<li class="${enabled ? "" : "off"}">${enabled ? CHECK : CROSS}${text}</li>`)
+      .join("");
+  };
+
+  // Ask Rust for the current state now that renderPanel exists.
+  send({ cmd: "panelready" });
+</script>
+</body>
+</html>

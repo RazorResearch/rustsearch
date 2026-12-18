@@ -33,7 +33,9 @@ Examples of issues we want to hear about:
 
 - a web page able to send commands to the browser through the toolbar IPC channel;
 - a way to run code or access local files from a web page beyond what the web engine allows;
-- data about browsing (URLs, page content) leaking to Discord or any other third party.
+- data about browsing (URLs, page content) leaking to Discord or any other third party;
+- a way to make the updater install a file that is not the official release build;
+- a way for a page to bypass the shields (load blocked content, or change shields settings).
 
 Page rendering is handled by the system web engine (WebView2, WebKitGTK or WKWebView).
 Vulnerabilities in those engines should be reported to their vendors.

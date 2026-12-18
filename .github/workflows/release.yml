@@ -1,0 +1,111 @@
+name: Release
+
+# Push a version tag to publish a release, for example:
+#   git tag v1.1.0 && git push origin v1.1.0
+# The tag (v or V prefix) must match `version` in Cargo.toml. A tag with a suffix such as
+# v1.2.0-beta.1 is published as a pre-release, which installed browsers do not update to.
+#
+# Installed browsers find new releases through the GitHub API and update themselves
+# (see src/updater.rs), so the asset names below must not change.
+
+on:
+  push:
+    tags: ["v*", "V*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: rustsearch-windows-x86_64.exe, test: true }
+          - { os: windows-latest, target: aarch64-pc-windows-msvc, asset: rustsearch-windows-aarch64.exe, test: false }
+          # Ubuntu 22.04 keeps the required glibc old enough for most distributions.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, asset: rustsearch-linux-x86_64, test: true }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, asset: rustsearch-linux-aarch64, test: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, asset: rustsearch-macos-aarch64, test: true }
+          - { os: macos-latest, target: x86_64-apple-darwin, asset: rustsearch-macos-x86_64, test: false }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag matches Cargo.toml
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
+          tag="${GITHUB_REF_NAME#[vV]}"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Test
+        if: matrix.test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          exe="target/${{ matrix.target }}/release/rustsearch"
+          [ -f "$exe.exe" ] && exe="$exe.exe"
+          cp "$exe" "dist/${{ matrix.asset }}"
+          cd dist
+          if command -v sha256sum > /dev/null; then
+            sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+          else
+            shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+          fi
+          cat "${{ matrix.asset }}.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Combined checksums
+        run: |
+          cd dist
+          cat *.sha256 > SHA256SUMS.txt
+          ls -l
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
