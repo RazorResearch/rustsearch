@@ -84,6 +84,7 @@ impl Shields {
 
     /// Whether a request made by the page at `page_url` should be blocked.
     /// `request_type` uses adblock's names: "script", "image", "xmlhttprequest", …
+    #[cfg_attr(not(windows), allow(dead_code))] // called by the Windows request filter
     pub fn should_block(&self, url: &str, page_url: &str, request_type: &str) -> bool {
         let Some(engine) = &self.engine else {
             return false;

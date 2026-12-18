@@ -191,7 +191,8 @@ enum UserEvent {
         tab: TabId,
         url: String,
     },
-    /// The shields blocked a request of this tab.
+    /// The shields blocked a request of this tab (request filtering is Windows only).
+    #[cfg_attr(not(windows), allow(dead_code))]
     Blocked(TabId),
     /// A page asks for its cosmetic filters.
     Cosmetic {
