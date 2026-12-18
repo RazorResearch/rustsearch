@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    color-scheme: light dark;
+    /* Keep --bar in sync with CHROME_LIGHT / CHROME_DARK in main.rs. */
+    --bar: #f3f1ee;
+    --text: #2b2724;
+    --muted: #6f6862;
+    --hover: rgb(0 0 0 / .07);
+    --press: rgb(0 0 0 / .12);
+    --field: #ffffff;
+    --field-border: rgb(0 0 0 / .12);
+    --accent: #c8581f;
+    --secure: #3f7d4e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bar: #1f1b18;
+      --text: #ece7e2;
+      --muted: #a39b94;
+      --hover: rgb(255 255 255 / .08);
+      --press: rgb(255 255 255 / .14);
+      --field: #2b2622;
+      --field-border: rgb(255 255 255 / .1);
+      --accent: #e06c2f;
+      --secure: #7fbf8c;
+    }
+  }
+
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
+  body {
+    display: flex; align-items: center;
+    background: var(--bar); color: var(--text);
+    font: 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+
+  .logo { width: 18px; height: 18px; margin: 0 10px 0 14px; color: var(--accent); flex: none; }
+
+  .nav { display: flex; gap: 2px; flex: none; }
+  .nav button {
+    width: 34px; height: 32px; display: grid; place-items: center;
+    border: 0; border-radius: 8px; background: transparent; color: var(--text);
+  }
+  .nav button svg { width: 18px; height: 18px; stroke-width: 1.75; }
+  .nav button:hover { background: var(--hover); }
+  .nav button:active { background: var(--press); }
+
+  .spacer { flex: 1 1 24px; align-self: stretch; min-width: 16px; }
+
+  form {
+    flex: 0 1 760px; min-width: 120px; height: 32px;
+    display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    border-radius: 8px; border: 1px solid var(--field-border); background: var(--field);
+  }
+  form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  #site-icon { width: 15px; height: 15px; flex: none; color: var(--muted); stroke-width: 2; }
+  #site-icon.secure { color: var(--secure); }
+  input {
+    flex: 1; min-width: 0; height: 100%; padding: 0;
+    border: 0; outline: 0; background: transparent; color: var(--text); font: inherit;
+    user-select: text;
+  }
+  input::placeholder { color: var(--muted); }
+
+  .window { display: flex; align-self: stretch; flex: none; }
+  .window button {
+    width: 46px; display: grid; place-items: center;
+    border: 0; background: transparent; color: var(--text);
+  }
+  .window button svg { width: 10px; height: 10px; stroke-width: 1; stroke-linecap: square; stroke-linejoin: miter; }
+  .window button:hover { background: var(--hover); }
+  .window button:active { background: var(--press); }
+  .window #close:hover { background: #c42b1c; color: #fff; }
+  .window #close:active { background: #b22a1d; color: #fff; }
+
+  #restore-icon { display: none; }
+  body.maximized #maximize-icon { display: none; }
+  body.maximized #restore-icon { display: block; }
+  #stop-icon { display: none; }
+  body.loading #reload-icon { display: none; }
+  body.loading #stop-icon { display: block; }
+</style>
+</head>
+<body data-drag>
+  <svg class="logo" viewBox="0 0 24 24" stroke-width="2.5" aria-hidden="true" data-drag>
+    <circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5"/>
+  </svg>
+
+  <nav class="nav">
+    <button id="back" title="Précédent" aria-label="Précédent">
+      <svg viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></svg>
+    </button>
+    <button id="forward" title="Suivant" aria-label="Suivant">
+      <svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+    </button>
+    <button id="reload" title="Recharger" aria-label="Recharger">
+      <svg id="reload-icon" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 4v4.5h-4.5"/></svg>
+      <svg id="stop-icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+    </button>
+    <button id="home" title="Accueil" aria-label="Accueil">
+      <svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
+    </button>
+  </nav>
+
+  <div class="spacer" data-drag></div>
+
+  <form id="bar">
+    <svg id="site-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
+    <input id="address" type="text" spellcheck="false" autocomplete="off"
+           placeholder="Rechercher ou saisir une adresse" aria-label="Adresse">
+  </form>
+
+  <div class="spacer" data-drag></div>
+
+  <div class="window">
+    <button id="minimize" title="Réduire" aria-label="Réduire">
+      <svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg>
+    </button>
+    <button id="maximize" title="Agrandir" aria-label="Agrandir">
+      <svg id="maximize-icon" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg>
+      <svg id="restore-icon" viewBox="0 0 10 10"><path d="M2.5 2.5V.5h7v7h-2"/><rect x=".5" y="2.5" width="7" height="7"/></svg>
+    </button>
+    <button id="close" title="Fermer" aria-label="Fermer">
+      <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10"/></svg>
+    </button>
+  </div>
+
+<script>
+  const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const address = document.getElementById("address");
+  const siteIcon = document.getElementById("site-icon");
+
+  const ICONS = {
+    secure: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    insecure: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v4.5"/><path d="M12 16h.01"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+  };
+  let currentUrl = "";
+
+  function showSiteIcon(kind) {
+    siteIcon.innerHTML = ICONS[kind];
+    siteIcon.classList.toggle("secure", kind === "secure");
+  }
+  function iconForUrl(url) {
+    if (url.startsWith("https://")) return "secure";
+    if (url.startsWith("http://")) return "insecure";
+    return "search";
+  }
+  showSiteIcon("search");
+
+  // Navigation and window buttons.
+  document.getElementById("reload").addEventListener("click", () =>
+    send({ cmd: document.body.classList.contains("loading") ? "stop" : "reload" }));
+  for (const id of ["back", "forward", "home", "minimize", "maximize", "close"]) {
+    document.getElementById(id).addEventListener("click", () => send({ cmd: id }));
+  }
+
+  // Address bar.
+  document.getElementById("bar").addEventListener("submit", (e) => {
+    e.preventDefault();
+    send({ cmd: "navigate", input: address.value });
+    address.blur();
+  });
+  address.addEventListener("focus", () => { address.select(); showSiteIcon("search"); });
+  address.addEventListener("blur", () => {
+    address.value = currentUrl;
+    showSiteIcon(currentUrl ? iconForUrl(currentUrl) : "search");
+  });
+  address.addEventListener("keydown", (e) => { if (e.key === "Escape") address.blur(); });
+
+  // Title bar: drag empty areas to move, double-click to maximize.
+  document.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || !e.target.closest("[data-drag]") || e.target.closest("button, form")) return;
+    e.preventDefault();
+    send({ cmd: e.detail === 2 ? "maximize" : "drag" });
+  });
+
+  // Called from Rust.
+  window.setAddress = (url) => {
+    currentUrl = url;
+    if (document.activeElement !== address) {
+      address.value = url;
+      showSiteIcon(iconForUrl(url));
+    }
+  };
+  window.setLoading = (loading) => document.body.classList.toggle("loading", loading);
+  window.setMaximized = (maximized) => {
+    document.body.classList.toggle("maximized", maximized);
+    const button = document.getElementById("maximize");
+    button.title = button.ariaLabel = maximized ? "Niveau inférieur" : "Agrandir";
+  };
+</script>
+</body>
+</html>
