@@ -35,7 +35,9 @@ Examples of issues we want to hear about:
 - a way to run code or access local files from a web page beyond what the web engine allows;
 - data about browsing (URLs, page content) leaking to Discord or any other third party;
 - a way to make the updater install a file that is not the official release build;
-- a way for a page to bypass the shields (load blocked content, or change shields settings).
+- a way for a page to bypass the shields (load blocked content, or change shields settings);
+- a way for a page to read the real values hidden by the fingerprinting protection, or to
+  link the values it sees to those of another site.
 
 Page rendering is handled by the system web engine (WebView2, WebKitGTK or WKWebView).
 Vulnerabilities in those engines should be reported to their vendors.

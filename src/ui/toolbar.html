@@ -130,6 +130,18 @@
   }
   input::placeholder { color: var(--muted); }
 
+  /* Bookmark star, at the end of the address bar */
+  #star {
+    width: 26px; height: 26px; margin-right: -8px; flex: none; display: grid; place-items: center;
+    border: 0; border-radius: 13px; background: transparent; color: var(--muted);
+  }
+  #star svg { width: 16px; height: 16px; stroke-width: 1.8; }
+  #star:hover { background: var(--hover); color: var(--text); }
+  #star:active { background: var(--press); }
+  #star.on { color: var(--accent); }
+  #star.on svg { fill: var(--accent); }
+  #star.hidden { display: none; }
+
   #shields {
     position: relative; width: 38px; height: 32px; margin-left: 4px; flex: none;
     display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent;
@@ -195,10 +207,17 @@
       <svg id="site-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
       <input id="address" type="text" spellcheck="false" autocomplete="off"
              placeholder="Rechercher ou saisir une adresse" aria-label="Adresse">
+      <button id="star" type="button" class="hidden" title="Ajouter aux favoris (Ctrl+D)"
+              aria-label="Ajouter aux favoris" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+      </button>
     </form>
     <button id="shields" title="Boucliers" aria-label="Boucliers">
       <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.9 7 9.5 4.1-1.6 7-5.2 7-9.5V6z"/></svg>
       <span id="shields-count"></span>
+    </button>
+    <button id="library" title="Favoris et historique (Ctrl+H)" aria-label="Favoris et historique">
+      <svg viewBox="0 0 24 24"><path d="M4 5.5h7"/><path d="M4 10h7"/><path d="M4 14.5h5"/><path d="M14 4.5h6v15l-3-2.4-3 2.4z"/></svg>
     </button>
   </div>
 
@@ -354,8 +373,9 @@
   new ResizeObserver(layoutTabs).observe(tabsEl);
 
   // Called from Rust with the full tab list.
-  window.renderTabs = ({ tabs, active, shields, update }) => {
+  window.renderTabs = ({ tabs, active, shields, update, bookmark }) => {
     renderShields(shields);
+    renderStar(bookmark);
     $("update").classList.toggle("visible", !!update);
     if (update) $("update-label").textContent = `Mettre à jour (v${update})`;
     const ids = new Set(tabs.map((t) => t.id));
@@ -397,6 +417,24 @@
   }
   $("shields").addEventListener("click", () =>
     send({ cmd: "shields", x: $("shields").getBoundingClientRect().right }));
+
+  // ---- Bookmarks and history ----
+
+  function renderStar({ can, on }) {
+    const star = $("star");
+    star.classList.toggle("hidden", !can);
+    star.classList.toggle("on", on);
+    star.setAttribute("aria-pressed", on);
+    star.title = on ? "Retirer des favoris (Ctrl+D)" : "Ajouter aux favoris (Ctrl+D)";
+    star.setAttribute("aria-label", on ? "Retirer des favoris" : "Ajouter aux favoris");
+  }
+  $("star").addEventListener("mousedown", (e) => e.preventDefault()); // keep the address as is
+  $("star").addEventListener("click", () => send({ cmd: "togglebookmark" }));
+
+  // Also called from Rust, for the shortcuts typed in a page.
+  window.openLibrary = (view) =>
+    send({ cmd: "library", x: $("library").getBoundingClientRect().right, view });
+  $("library").addEventListener("click", () => window.openLibrary("bookmarks"));
 
   // ---- Address bar ----
 
@@ -443,7 +481,10 @@
         : key === "r" ? "reload"
         : key === "l" ? "focusaddress"
         : key === "tab" ? (e.shiftKey ? "prevtab" : "nexttab")
+        : key === "d" ? "togglebookmark"
         : null;
+      const view = key === "h" ? "history" : key === "o" && e.shiftKey ? "bookmarks" : null;
+      if (view) { e.preventDefault(); window.openLibrary(view); return; }
     }
     if (cmd) { e.preventDefault(); send({ cmd }); }
   });

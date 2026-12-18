@@ -27,7 +27,8 @@ it easy to read, hack on and extend.
 - **Custom title bar**: the tab strip doubles as the title bar, with window controls, drag to
   move, double-click to maximize and resizable edges.
 - **Keyboard shortcuts**: Ctrl+T (new tab), Ctrl+W (close tab), Ctrl+Tab / Ctrl+Shift+Tab
-  (next / previous tab), Ctrl+L (address bar). Middle-click a tab to close it.
+  (next / previous tab), Ctrl+L (address bar), Ctrl+D (bookmark), Ctrl+H (history),
+  Ctrl+Shift+O (bookmarks). Middle-click a tab to close it.
 - **Shields** (Windows): ads and trackers are blocked with
   [adblock-rust](https://github.com/brave/adblock-rust), the engine behind Brave, and the
   EasyList and EasyPrivacy lists. Empty ad slots are hidden. A shield button shows how many
@@ -35,6 +36,15 @@ it easy to read, hack on and extend.
 - **Privacy by default**: tracking parameters (`utm_*`, `fbclid`, `gclid`…) are removed from
   links, every request carries the Global Privacy Control signal, WebRTC does not reveal your
   local IP address, and Edge's tracking prevention is set to strict.
+- **Fingerprinting protection** (all platforms): like Brave, rustsearch adds tiny, invisible
+  noise to what fingerprinting scripts read (canvas, WebGL and audio output), hides the
+  graphics card name and reports a lower CPU core count. Each site sees stable values for
+  the whole session, but different from every other site, and new ones at each launch.
+- **Bookmarks and history**: a star in the address bar (Ctrl+D) bookmarks the page; the
+  library button next to the shield opens a searchable panel with your bookmarks
+  (Ctrl+Shift+O) and your history grouped by day (Ctrl+H), where entries can be opened
+  (Ctrl+click or middle-click for a new tab), removed, or the whole history cleared. Both are
+  saved in `rustsearch/` in your app data folder.
 - **Smart address bar**: type a URL (`example.com`, `localhost:8080`) or plain words to
   search with DuckDuckGo. A padlock shows whether the page uses HTTPS.
 - **Dark interface** built on a single graphite gray (`#39393b`) with an orange accent.
@@ -141,9 +151,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 - [x] Drag to reorder tabs
 - [x] Ad and tracker blocking (Windows)
 - [ ] Ad and tracker blocking on Linux and macOS
-- [ ] Fingerprinting protection
+- [x] Fingerprinting protection
 - [ ] Private tabs
-- [ ] Persistent history and bookmarks
+- [x] Persistent history and bookmarks
+- [ ] Address bar suggestions from history and bookmarks
 - [x] Tab and address-bar keyboard shortcuts
 - [x] Offer to become the default browser
 - [ ] Configurable search engine
@@ -159,6 +170,10 @@ on Windows for now. On first launch, the filter lists are downloaded from `easyl
 compiled in the background (pages load unfiltered for a few seconds); the compiled engine is
 cached in your local app data folder and refreshed every four days. Sites where you turned
 shields off are saved in `rustsearch/shields.json` in your app data folder.
+
+Fingerprinting protection runs as a script injected into every page and frame before the
+page's own scripts. It follows the per-site shields switch. It does not cover web workers, the
+list of installed fonts or the screen size yet.
 
 rustsearch reduces tracking, but it does not make you anonymous: websites still see your IP
 address, and pages are rendered by Microsoft's WebView2. Use Tor or a trusted VPN if you need

@@ -7,7 +7,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use webview2_com::{
-    Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, take_pwstr,
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler, Microsoft::Web::WebView2::Win32::*,
+    WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::core::{HSTRING, Interface, PWSTR};
 use wry::{WebView, WebViewExtWindows};
@@ -91,6 +92,35 @@ pub fn install(
         )?;
     }
     Ok(())
+}
+
+/// Adds a script that runs in every frame before the page's own scripts, and returns its id
+/// for [`remove_script`]. Unlike wry's initialization scripts, it can be replaced later.
+pub fn add_script(webview: &WebView, js: &str) -> windows::core::Result<String> {
+    let core = webview.webview();
+    let js = HSTRING::from(js);
+    let id = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let id_out = id.clone();
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
+        Box::new(move |handler| unsafe {
+            core.AddScriptToExecuteOnDocumentCreated(&js, &handler)
+                .map_err(Into::into)
+        }),
+        Box::new(move |result, script_id| {
+            *id_out.lock().unwrap() = script_id;
+            result
+        }),
+    )
+    .map_err(|err| windows::core::Error::new(windows::core::HRESULT(-1), format!("{err:?}")))?;
+    Ok(std::mem::take(&mut *id.lock().unwrap()))
+}
+
+pub fn remove_script(webview: &WebView, id: &str) -> windows::core::Result<()> {
+    unsafe {
+        webview
+            .webview()
+            .RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id))
+    }
 }
 
 /// Sets Edge's own tracking prevention to its strictest level, for every webview of the

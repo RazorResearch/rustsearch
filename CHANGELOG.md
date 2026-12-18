@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Bookmarks and history, saved between sessions: star button in the address bar (Ctrl+D),
+  and a library panel with search, bookmarks (Ctrl+Shift+O) and history by day (Ctrl+H),
+  to open, remove or clear entries.
+- Fingerprinting protection, on all platforms: per-site, per-session noise on canvas, WebGL
+  and audio readouts, a generic graphics card name and a lower CPU core count, in every
+  frame. It follows the per-site shields switch and shows in the shields panel.
 - Default browser prompt (Windows, Linux): rustsearch registers itself as a web browser
   (per user) and, when it is not the default, offers to open the system setting, with an
   option to never ask again. The Windows uninstaller removes the registration. Links and

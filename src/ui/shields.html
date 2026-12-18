@@ -114,6 +114,7 @@
       "Publicités bloquées (EasyList)",
       "Traqueurs bloqués (EasyPrivacy)",
       "Emplacements publicitaires masqués",
+      "Empreinte numérique brouillée",
     ];
     $("site-protections").innerHTML = items
       .map((text) => `<li class="${enabled ? "" : "off"}">${enabled ? CHECK : CROSS}${text}</li>`)

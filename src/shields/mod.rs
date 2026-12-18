@@ -9,6 +9,7 @@
 //!
 //! The request interception itself is platform specific: see [`webview2`] (Windows only).
 
+pub mod fingerprint;
 pub mod lists;
 pub mod privacy;
 #[cfg(windows)]
@@ -24,6 +25,8 @@ use url::Url;
 pub struct Shields {
     engine: Option<Engine>,
     settings: Settings,
+    /// Random key of this browser session, for the fingerprinting protection.
+    fingerprint_key: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -42,7 +45,13 @@ impl Shields {
         Self {
             engine: None,
             settings,
+            fingerprint_key: fingerprint::session_key(),
         }
+    }
+
+    /// The fingerprinting protection script, off on the sites where shields are off.
+    pub fn fingerprint_script(&self) -> String {
+        fingerprint::script(&self.fingerprint_key, &self.settings.disabled_sites)
     }
 
     /// Installs a compiled engine produced by [`lists::spawn_loader`].
@@ -174,6 +183,7 @@ mod tests {
         let mut shields = Shields {
             engine: None,
             settings: Settings::default(),
+            fingerprint_key: String::new(),
         };
         shields.set_engine(&engine.serialize());
         shields
@@ -218,6 +228,7 @@ mod tests {
         let shields = Shields {
             engine: None,
             settings: Settings::default(),
+            fingerprint_key: String::new(),
         };
         assert!(!shields.should_block("https://ads.example.net/a.js", "https://a.com/", "script"));
     }

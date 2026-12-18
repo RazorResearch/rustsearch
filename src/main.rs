@@ -18,6 +18,7 @@
 mod chrome;
 mod default_browser;
 mod discord;
+mod library;
 mod navigation;
 mod profile;
 mod shields;
@@ -26,6 +27,7 @@ mod updater;
 
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -47,7 +49,10 @@ const TOOLBAR_HEIGHT: f64 = 82.0;
 const TOOLBAR_HTML: &str = include_str!("ui/toolbar.html");
 const SHIELDS_HTML: &str = include_str!("ui/shields.html");
 const PANEL_WIDTH: f64 = 320.0;
-const PANEL_HEIGHT: f64 = 408.0;
+const PANEL_HEIGHT: f64 = 440.0;
+const LIBRARY_HTML: &str = include_str!("ui/library.html");
+const LIBRARY_WIDTH: f64 = 400.0;
+const LIBRARY_HEIGHT: f64 = 540.0;
 const DEFAULT_BROWSER_HTML: &str = include_str!("ui/default_browser.html");
 const PROMPT_WIDTH: f64 = 440.0;
 const PROMPT_HEIGHT: f64 = 176.0;
@@ -105,6 +110,9 @@ window.addEventListener("keydown", (e) => {
     : key === "w" ? "closetab"
     : key === "l" ? "focusaddress"
     : key === "tab" ? (e.shiftKey ? "prevtab" : "nexttab")
+    : key === "d" ? "togglebookmark"
+    : key === "h" ? "history"
+    : key === "o" && e.shiftKey ? "bookmarks"
     : null;
   if (cmd) {
     e.preventDefault();
@@ -151,6 +159,28 @@ enum Command {
     Shields {
         x: f64,
     },
+    /// Adds the active page to the bookmarks, or removes it.
+    ToggleBookmark,
+    /// Opens the bookmarks and history panel on `view`, aligned on the toolbar button ending
+    /// at `x` (asked from the toolbar when unknown, for keyboard shortcuts in pages).
+    Library {
+        x: Option<f64>,
+        view: LibraryView,
+    },
+    /// The library panel has loaded and waits for its content.
+    LibraryReady,
+    /// From the library panel.
+    OpenUrl {
+        url: String,
+        newtab: bool,
+    },
+    RemoveBookmark {
+        url: String,
+    },
+    RemoveHistory {
+        url: String,
+    },
+    ClearHistory,
     ToggleShields,
     PanelReady,
     ClosePanel,
@@ -182,6 +212,28 @@ enum PageMessage {
     NextTab,
     PrevTab,
     FocusAddress,
+    ToggleBookmark,
+    History,
+    Bookmarks,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum LibraryView {
+    Bookmarks,
+    History,
+}
+
+/// The panel shown below the toolbar, if any.
+#[derive(Clone, Copy, PartialEq)]
+enum PanelKind {
+    Shields,
+    Library,
+}
+
+struct Panel {
+    kind: PanelKind,
+    webview: WebView,
 }
 
 /// Events delivered to the event loop from webview callbacks.
@@ -233,16 +285,23 @@ struct Browser {
     tabs: Tabs<WebView>,
     proxy: EventLoopProxy<UserEvent>,
     shields: Rc<RefCell<Shields>>,
-    panel: Option<WebView>,
+    panel: Option<Panel>,
+    /// History and bookmarks.
+    library: library::Library,
     /// When the panel last closed: clicking the shields button closes it through `blur`
     /// just before the click arrives, and that click must not reopen it.
-    panel_closed_at: Option<Instant>,
+    panel_closed_at: Option<(PanelKind, Instant)>,
+    /// The list the library panel opens on.
+    library_view: LibraryView,
     /// Version installed by the updater, waiting for a restart.
     update_ready: Option<String>,
     /// Shared by every webview: the profile folder (cookies, logins, cache).
     context: WebContext,
     /// The "make rustsearch your default browser" prompt, while it is shown.
     default_prompt: Option<WebView>,
+    /// Windows: id of each tab's fingerprinting protection script, to replace it when
+    /// shields are turned on or off for a site.
+    fingerprint_scripts: HashMap<TabId, String>,
 }
 
 fn main() -> Result<()> {
@@ -283,10 +342,13 @@ fn main() -> Result<()> {
         proxy,
         shields: Rc::new(RefCell::new(Shields::load())),
         panel: None,
+        library: library::Library::load(),
         panel_closed_at: None,
+        library_view: LibraryView::Bookmarks,
         update_ready: None,
         context,
         default_prompt: None,
+        fingerprint_scripts: HashMap::new(),
     };
     // `rustsearch <url, file or search>` opens that page instead of the home page; this is
     // also how links and HTML files reach rustsearch when it is the default browser.
@@ -373,8 +435,14 @@ impl Browser {
                     if loading && tab.url != url {
                         tab.blocked = 0;
                     }
+                    if !loading {
+                        self.library.record_visit(&url, &tab.title);
+                    }
                     tab.url = url;
                     tab.loading = loading;
+                }
+                if !loading {
+                    self.push_library(None);
                 }
             }
             UserEvent::LoadUrl { tab, url } => {
@@ -411,6 +479,7 @@ impl Browser {
             UserEvent::AskDefaultBrowser => log_err(self.open_default_prompt()),
             UserEvent::TitleChanged { tab, title } => {
                 if let Some(tab) = self.tabs.get_mut(tab) {
+                    self.library.update_title(&tab.url, &title);
                     tab.title = title;
                 }
             }
@@ -434,6 +503,7 @@ impl Browser {
             Command::CloseTab { id } => {
                 if let Some(id) = id.or(self.tabs.active_id()) {
                     self.tabs.remove(id); // dropping the WebView destroys it
+                    self.fingerprint_scripts.remove(&id);
                 }
                 if self.tabs.is_empty() {
                     return Flow::Exit;
@@ -456,20 +526,56 @@ impl Browser {
                 self.show_active();
             }
             Command::FocusAddress => self.focus_address(),
-            Command::Shields { x } => {
-                let just_closed = self
-                    .panel_closed_at
-                    .is_some_and(|at| at.elapsed() < Duration::from_millis(300));
-                if self.panel.is_some() {
-                    self.close_panel();
-                } else if !just_closed {
-                    log_err(self.open_panel(x));
+            Command::Shields { x } => self.toggle_panel(PanelKind::Shields, x),
+            Command::Library { x: Some(x), view } => {
+                self.library_view = view;
+                self.toggle_panel(PanelKind::Library, x);
+            }
+            // From a page: the toolbar knows where its button is, and sends the command back.
+            Command::Library { x: None, view } => {
+                let view = serde_json::to_string(&view).unwrap_or_default();
+                log_err(
+                    self.toolbar
+                        .evaluate_script(&format!("window.openLibrary({view})")),
+                );
+            }
+            Command::LibraryReady => self.push_library(Some(self.library_view)),
+            Command::ToggleBookmark => {
+                if let Some(tab) = self.tabs.active() {
+                    self.library.toggle_bookmark(&tab.url, &tab.title);
+                    self.push_library(None);
                 }
+            }
+            Command::OpenUrl { url, newtab } => {
+                self.close_panel();
+                if library::is_recordable(&url) {
+                    if newtab {
+                        log_err(self.open_tab(&url));
+                    } else if let Some(tab) = self.tabs.active() {
+                        log_err(tab.view.load_url(&url));
+                    }
+                }
+            }
+            Command::RemoveBookmark { url } => {
+                self.library.remove_bookmark(&url);
+                self.push_library(None);
+            }
+            Command::RemoveHistory { url } => {
+                self.library.remove_history(&url);
+                self.push_library(None);
+            }
+            Command::ClearHistory => {
+                self.library.clear_history();
+                self.push_library(None);
             }
             Command::ToggleShields => {
                 if let Some(tab) = self.tabs.active() {
                     self.shields.borrow_mut().toggle_site(&tab.url);
-                    log_err(tab.view.reload());
+                    #[cfg(windows)]
+                    self.refresh_fingerprint_scripts();
+                    if let Some(tab) = self.tabs.active() {
+                        log_err(tab.view.reload());
+                    }
                 }
             }
             // The panel page has loaded: the `render` below fills it in.
@@ -507,7 +613,7 @@ impl Browser {
     /// Opens `url` in a new tab placed after the active one, and shows it.
     fn open_tab(&mut self, url: &str) -> Result<()> {
         let id = self.tabs.next_id();
-        let webview = build_content(
+        let (webview, fingerprint_script) = build_content(
             &self.window,
             &mut self.context,
             self.proxy.clone(),
@@ -515,6 +621,9 @@ impl Browser {
             id,
             url,
         )?;
+        if let Some(script) = fingerprint_script {
+            self.fingerprint_scripts.insert(id, script);
+        }
         self.tabs.add(webview, url);
         self.show_active();
         self.render();
@@ -523,6 +632,24 @@ impl Browser {
             log_err(self.open_default_prompt());
         }
         Ok(())
+    }
+
+    /// Windows: replaces every tab's fingerprinting protection script, so the list of sites
+    /// where shields are off is up to date in all of them.
+    #[cfg(windows)]
+    fn refresh_fingerprint_scripts(&mut self) {
+        let js = self.shields.borrow().fingerprint_script();
+        for tab in self.tabs.iter() {
+            if let Some(old) = self.fingerprint_scripts.remove(&tab.id) {
+                log_err(shields::webview2::remove_script(&tab.view, &old));
+            }
+            match shields::webview2::add_script(&tab.view, &js) {
+                Ok(id) => {
+                    self.fingerprint_scripts.insert(tab.id, id);
+                }
+                Err(err) => eprintln!("shields: fingerprinting script: {err}"),
+            }
+        }
     }
 
     /// Shows the "make rustsearch your default browser" prompt below the toolbar, on the right.
@@ -554,20 +681,43 @@ impl Browser {
     }
 
     /// Opens the shields panel below the toolbar, its right edge at `x` (toolbar pixels).
-    fn open_panel(&mut self, x: f64) -> Result<()> {
+    /// Opens the `kind` panel below the toolbar button ending at `x`, or closes it if it is
+    /// open. Clicking the button of an open panel first closes it (the panel loses focus):
+    /// the click must not reopen it.
+    fn toggle_panel(&mut self, kind: PanelKind, x: f64) {
+        let just_closed = self.panel_closed_at.is_some_and(|(closed, at)| {
+            closed == kind && at.elapsed() < Duration::from_millis(300)
+        });
+        let was_open = self.panel.as_ref().is_some_and(|panel| panel.kind == kind);
+        self.close_panel();
+        if !was_open && !just_closed {
+            log_err(self.open_panel(kind, x));
+        }
+    }
+
+    fn open_panel(&mut self, kind: PanelKind, x: f64) -> Result<()> {
         let inset = if self.window.is_maximized() {
             0.0
         } else {
             chrome::RESIZE_BORDER
         };
-        let left = (inset + x - PANEL_WIDTH).max(inset);
+        let (html, width, height) = match kind {
+            PanelKind::Shields => (SHIELDS_HTML, PANEL_WIDTH, PANEL_HEIGHT),
+            PanelKind::Library => (LIBRARY_HTML, LIBRARY_WIDTH, LIBRARY_HEIGHT),
+        };
+        let (_, content) = layout(&self.window);
+        let dpi::Size::Logical(content_size) = content.size else {
+            unreachable!("layout() returns logical bounds");
+        };
+        let left = (inset + x - width).max(inset);
+        let height = height.min(content_size.height - 8.0).max(160.0);
         let bounds = Rect {
             position: dpi::LogicalPosition::new(left, inset + TOOLBAR_HEIGHT - 2.0).into(),
-            size: dpi::LogicalSize::new(PANEL_WIDTH, PANEL_HEIGHT).into(),
+            size: dpi::LogicalSize::new(width, height).into(),
         };
         let proxy = self.proxy.clone();
         let panel = webview_builder(&mut self.context)
-            .with_html(SHIELDS_HTML)
+            .with_html(html)
             .with_bounds(bounds)
             .with_background_color(CHROME)
             .with_ipc_handler(move |request| {
@@ -577,14 +727,36 @@ impl Browser {
             })
             .build_as_child(&self.window)?;
         log_err(panel.focus());
-        self.panel = Some(panel);
+        self.panel = Some(Panel {
+            kind,
+            webview: panel,
+        });
         Ok(())
     }
 
     fn close_panel(&mut self) {
-        if self.panel.take().is_some() {
-            self.panel_closed_at = Some(Instant::now());
+        if let Some(panel) = self.panel.take() {
+            self.panel_closed_at = Some((panel.kind, Instant::now()));
         }
+    }
+
+    /// Sends the history and bookmarks to the library panel, if it is open, optionally
+    /// switching it to `view`.
+    fn push_library(&self, view: Option<LibraryView>) {
+        let Some(panel) = &self.panel else { return };
+        if panel.kind != PanelKind::Library {
+            return;
+        }
+        let data = serde_json::json!({
+            "bookmarks": self.library.bookmarks(),
+            "history": self.library.history(),
+            "view": view,
+        });
+        log_err(
+            panel
+                .webview
+                .evaluate_script(&format!("window.renderLibrary({data})")),
+        );
     }
 
     fn focus_address(&self) {
@@ -622,14 +794,20 @@ impl Browser {
             "active": self.tabs.active_id(),
             "shields": shields_state,
             "update": self.update_ready,
+            "bookmark": {
+                "can": library::is_recordable(url),
+                "on": self.library.is_bookmarked(url),
+            },
         });
         log_err(
             self.toolbar
                 .evaluate_script(&format!("window.renderTabs({state})")),
         );
-        if let Some(panel) = &self.panel {
+        if let Some(panel) = &self.panel
+            && panel.kind == PanelKind::Shields
+        {
             let js = format!("window.renderPanel && window.renderPanel({shields_state})");
-            log_err(panel.evaluate_script(&js));
+            log_err(panel.webview.evaluate_script(&js));
         }
 
         let title = match self.tabs.active() {
@@ -713,8 +891,9 @@ fn build_content(
     shields: &Rc<RefCell<Shields>>,
     tab: TabId,
     url: &str,
-) -> Result<WebView> {
+) -> Result<(WebView, Option<String>)> {
     let (_, bounds) = layout(window);
+    let fingerprint_js = shields.borrow().fingerprint_script();
     let load_proxy = proxy.clone();
     let title_proxy = proxy.clone();
     let popup_proxy = proxy.clone();
@@ -728,8 +907,13 @@ fn build_content(
     #[cfg(not(windows))]
     let _ = shields; // only used by the Windows request filter
 
-    let webview = webview_builder(context)
+    let builder = webview_builder(context);
+    // Elsewhere, the page and the fingerprinting script (in every frame) are set up front.
+    #[cfg(not(windows))]
+    let builder = builder
         .with_url(url)
+        .with_initialization_script_for_main_only(fingerprint_js, false);
+    let webview = builder
         .with_bounds(bounds)
         .with_initialization_script(PAGE_JS)
         .with_ipc_handler(move |request| {
@@ -750,6 +934,15 @@ fn build_content(
                 Ok(PageMessage::NextTab) => UserEvent::Command(Command::NextTab),
                 Ok(PageMessage::PrevTab) => UserEvent::Command(Command::PrevTab),
                 Ok(PageMessage::FocusAddress) => UserEvent::Command(Command::FocusAddress),
+                Ok(PageMessage::ToggleBookmark) => UserEvent::Command(Command::ToggleBookmark),
+                Ok(PageMessage::History) => UserEvent::Command(Command::Library {
+                    x: None,
+                    view: LibraryView::History,
+                }),
+                Ok(PageMessage::Bookmarks) => UserEvent::Command(Command::Library {
+                    x: None,
+                    view: LibraryView::Bookmarks,
+                }),
                 Err(_) => return,
             };
             let _ = proxy.send_event(event);
@@ -775,19 +968,31 @@ fn build_content(
         })
         .build_as_child(window)?;
 
+    // Windows: the protections are installed before the first page loads. The fingerprinting
+    // script is added through WebView2 rather than wry, so it can be replaced later.
     #[cfg(windows)]
-    log_err(shields::webview2::install(
-        &webview,
-        shields.clone(),
-        navigating_to,
-        move || {
-            let _ = blocked_proxy.send_event(UserEvent::Blocked(tab));
-        },
-    ));
+    let fingerprint_script = {
+        log_err(shields::webview2::install(
+            &webview,
+            shields.clone(),
+            navigating_to,
+            move || {
+                let _ = blocked_proxy.send_event(UserEvent::Blocked(tab));
+            },
+        ));
+        let id = shields::webview2::add_script(&webview, &fingerprint_js)
+            .inspect_err(|err| eprintln!("shields: fingerprinting script: {err}"))
+            .ok();
+        webview.load_url(url)?;
+        id
+    };
     #[cfg(not(windows))]
-    drop(navigating_to);
+    let fingerprint_script = {
+        drop(navigating_to);
+        None
+    };
 
-    Ok(webview)
+    Ok((webview, fingerprint_script))
 }
 
 /// Where the default browser prompt goes: below the toolbar, near the right edge.
