@@ -18,6 +18,7 @@
 mod chrome;
 mod default_browser;
 mod discord;
+mod downloads;
 mod library;
 mod navigation;
 mod profile;
@@ -53,6 +54,9 @@ const PANEL_HEIGHT: f64 = 440.0;
 const LIBRARY_HTML: &str = include_str!("ui/library.html");
 const LIBRARY_WIDTH: f64 = 400.0;
 const LIBRARY_HEIGHT: f64 = 540.0;
+const DOWNLOADS_HTML: &str = include_str!("ui/downloads.html");
+const DOWNLOADS_WIDTH: f64 = 380.0;
+const DOWNLOADS_HEIGHT: f64 = 460.0;
 const DEFAULT_BROWSER_HTML: &str = include_str!("ui/default_browser.html");
 const PROMPT_WIDTH: f64 = 440.0;
 const PROMPT_HEIGHT: f64 = 176.0;
@@ -113,6 +117,7 @@ window.addEventListener("keydown", (e) => {
     : key === "d" ? "togglebookmark"
     : key === "h" ? "history"
     : key === "o" && e.shiftKey ? "bookmarks"
+    : key === "j" ? "downloads"
     : null;
   if (cmd) {
     e.preventDefault();
@@ -181,6 +186,25 @@ enum Command {
         url: String,
     },
     ClearHistory,
+    /// Opens or closes the downloads panel, like `Library`.
+    Downloads {
+        x: Option<f64>,
+    },
+    DownloadsReady,
+    OpenDownload {
+        id: downloads::DownloadId,
+    },
+    ShowDownload {
+        id: downloads::DownloadId,
+    },
+    CancelDownload {
+        id: downloads::DownloadId,
+    },
+    RemoveDownload {
+        id: downloads::DownloadId,
+    },
+    ClearDownloads,
+    OpenDownloadsFolder,
     ToggleShields,
     PanelReady,
     ClosePanel,
@@ -215,6 +239,7 @@ enum PageMessage {
     ToggleBookmark,
     History,
     Bookmarks,
+    Downloads,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -229,6 +254,7 @@ enum LibraryView {
 enum PanelKind {
     Shields,
     Library,
+    Downloads,
 }
 
 struct Panel {
@@ -277,6 +303,7 @@ enum UserEvent {
     UpdateInstalled(String),
     /// rustsearch is not the default browser: show the prompt.
     AskDefaultBrowser,
+    Download(downloads::Event),
 }
 
 struct Browser {
@@ -288,6 +315,7 @@ struct Browser {
     panel: Option<Panel>,
     /// History and bookmarks.
     library: library::Library,
+    downloads: downloads::Downloads,
     /// When the panel last closed: clicking the shields button closes it through `blur`
     /// just before the click arrives, and that click must not reopen it.
     panel_closed_at: Option<(PanelKind, Instant)>,
@@ -343,6 +371,7 @@ fn main() -> Result<()> {
         shields: Rc::new(RefCell::new(Shields::load())),
         panel: None,
         library: library::Library::load(),
+        downloads: downloads::Downloads::load(),
         panel_closed_at: None,
         library_view: LibraryView::Bookmarks,
         update_ready: None,
@@ -477,6 +506,19 @@ impl Browser {
             UserEvent::ShieldsEngine(engine) => self.shields.borrow_mut().set_engine(&engine),
             UserEvent::UpdateInstalled(version) => self.update_ready = Some(version),
             UserEvent::AskDefaultBrowser => log_err(self.open_default_prompt()),
+            UserEvent::Download(event) => {
+                // A new download shows the panel, as other browsers do.
+                let started = matches!(event, downloads::Event::Started { .. });
+                self.downloads.apply(event);
+                let panel_open = self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|panel| panel.kind == PanelKind::Downloads);
+                if started && !panel_open {
+                    log_err(self.toolbar.evaluate_script("window.openDownloads()"));
+                }
+                self.push_downloads();
+            }
             UserEvent::TitleChanged { tab, title } => {
                 if let Some(tab) = self.tabs.get_mut(tab) {
                     self.library.update_title(&tab.url, &title);
@@ -540,6 +582,41 @@ impl Browser {
                 );
             }
             Command::LibraryReady => self.push_library(Some(self.library_view)),
+            Command::Downloads { x: Some(x) } => self.toggle_panel(PanelKind::Downloads, x),
+            Command::Downloads { x: None } => {
+                log_err(self.toolbar.evaluate_script("window.openDownloads()"));
+            }
+            Command::DownloadsReady => self.push_downloads(),
+            Command::OpenDownload { id } => {
+                if let Some(path) = self.downloads.get(id).map(|d| d.path.clone()) {
+                    self.close_panel();
+                    downloads::open(&path);
+                }
+            }
+            Command::ShowDownload { id } => {
+                if let Some(path) = self.downloads.get(id).map(|d| d.path.clone()) {
+                    self.close_panel();
+                    downloads::show_in_folder(&path);
+                }
+            }
+            Command::CancelDownload { id } => {
+                #[cfg(windows)]
+                downloads::webview2::cancel(id);
+                #[cfg(not(windows))]
+                let _ = id;
+            }
+            Command::RemoveDownload { id } => {
+                self.downloads.remove(id);
+                self.push_downloads();
+            }
+            Command::ClearDownloads => {
+                self.downloads.clear();
+                self.push_downloads();
+            }
+            Command::OpenDownloadsFolder => {
+                self.close_panel();
+                downloads::open_folder();
+            }
             Command::ToggleBookmark => {
                 if let Some(tab) = self.tabs.active() {
                     self.library.toggle_bookmark(&tab.url, &tab.title);
@@ -704,6 +781,7 @@ impl Browser {
         let (html, width, height) = match kind {
             PanelKind::Shields => (SHIELDS_HTML, PANEL_WIDTH, PANEL_HEIGHT),
             PanelKind::Library => (LIBRARY_HTML, LIBRARY_WIDTH, LIBRARY_HEIGHT),
+            PanelKind::Downloads => (DOWNLOADS_HTML, DOWNLOADS_WIDTH, DOWNLOADS_HEIGHT),
         };
         let (_, content) = layout(&self.window);
         let dpi::Size::Logical(content_size) = content.size else {
@@ -738,6 +816,30 @@ impl Browser {
         if let Some(panel) = self.panel.take() {
             self.panel_closed_at = Some((panel.kind, Instant::now()));
         }
+    }
+
+    /// Sends the download list to the downloads panel, if it is open.
+    fn push_downloads(&self) {
+        let Some(panel) = &self.panel else { return };
+        if panel.kind != PanelKind::Downloads {
+            return;
+        }
+        let list: Vec<serde_json::Value> = self
+            .downloads
+            .list()
+            .iter()
+            .map(|download| {
+                let mut value = serde_json::to_value(download).unwrap_or_default();
+                value["exists"] = std::path::Path::new(&download.path).exists().into();
+                value
+            })
+            .collect();
+        let data = serde_json::json!({ "downloads": list, "canCancel": cfg!(windows) });
+        log_err(
+            panel
+                .webview
+                .evaluate_script(&format!("window.renderDownloads({data})")),
+        );
     }
 
     /// Sends the history and bookmarks to the library panel, if it is open, optionally
@@ -782,6 +884,7 @@ impl Browser {
         let shields = self.shields.borrow();
         let active = self.tabs.active();
         let url = active.map_or("", |tab| tab.url.as_str());
+        let (active_downloads, download_progress) = self.downloads.activity();
         let shields_state = serde_json::json!({
             "supported": cfg!(windows),
             "site": shields::site_of(url),
@@ -797,6 +900,10 @@ impl Browser {
             "bookmark": {
                 "can": library::is_recordable(url),
                 "on": self.library.is_bookmarked(url),
+            },
+            "downloads": {
+                "active": active_downloads,
+                "progress": download_progress,
             },
         });
         log_err(
@@ -907,12 +1014,33 @@ fn build_content(
     #[cfg(not(windows))]
     let _ = shields; // only used by the Windows request filter
 
+    let proxy_for_downloads = proxy.clone();
     let builder = webview_builder(context);
-    // Elsewhere, the page and the fingerprinting script (in every frame) are set up front.
+    // Elsewhere, the page and the fingerprinting script (in every frame) are set up front,
+    // and downloads only report their start and end.
     #[cfg(not(windows))]
-    let builder = builder
-        .with_url(url)
-        .with_initialization_script_for_main_only(fingerprint_js, false);
+    let builder = {
+        let started_proxy = proxy_for_downloads.clone();
+        let finished_proxy = proxy_for_downloads;
+        builder
+            .with_url(url)
+            .with_initialization_script_for_main_only(fingerprint_js, false)
+            .with_download_started_handler(move |url, path| {
+                *path = downloads::default_path(&url, path);
+                let _ = started_proxy.send_event(UserEvent::Download(downloads::Event::Started {
+                    id: downloads::next_id(),
+                    url,
+                    path: path.to_string_lossy().into_owned(),
+                    total: None,
+                }));
+                true
+            })
+            .with_download_completed_handler(move |url, path, success| {
+                let path = path.map(|p| p.to_string_lossy().into_owned());
+                let event = downloads::Event::FinishedUrl { url, path, success };
+                let _ = finished_proxy.send_event(UserEvent::Download(event));
+            })
+    };
     let webview = builder
         .with_bounds(bounds)
         .with_initialization_script(PAGE_JS)
@@ -943,6 +1071,7 @@ fn build_content(
                     x: None,
                     view: LibraryView::Bookmarks,
                 }),
+                Ok(PageMessage::Downloads) => UserEvent::Command(Command::Downloads { x: None }),
                 Err(_) => return,
             };
             let _ = proxy.send_event(event);
@@ -980,6 +1109,10 @@ fn build_content(
                 let _ = blocked_proxy.send_event(UserEvent::Blocked(tab));
             },
         ));
+        let download_proxy = proxy_for_downloads.clone();
+        log_err(downloads::webview2::install(&webview, move |event| {
+            let _ = download_proxy.send_event(UserEvent::Download(event));
+        }));
         let id = shields::webview2::add_script(&webview, &fingerprint_js)
             .inspect_err(|err| eprintln!("shields: fingerprinting script: {err}"))
             .ok();

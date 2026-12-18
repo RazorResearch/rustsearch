@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Downloads: saved to the Downloads folder, with a downloads panel (Ctrl+J) that opens when
+  a download starts, a progress ring on the toolbar button, and open, show in folder, cancel
+  (Windows) and clear actions. Edge's own download bubble is replaced.
 - Bookmarks and history, saved between sessions: star button in the address bar (Ctrl+D),
   and a library panel with search, bookmarks (Ctrl+Shift+O) and history by day (Ctrl+H),
   to open, remove or clear entries.

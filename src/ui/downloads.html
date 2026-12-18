@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    color-scheme: dark;
+    /* Same palette as the toolbar, built on #39393b. */
+    --bg: #4a4a4d; --text: #f0f0f2; --muted: #a9a9ae; --line: rgb(255 255 255 / .1);
+    --field: #2e2e30; --accent: #e8743a; --hover: rgb(255 255 255 / .07); --press: rgb(255 255 255 / .12);
+    --danger: #ff8a7a; --ok: #82c592;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
+  body {
+    box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    font: 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible, .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  header { display: flex; align-items: center; gap: 8px; padding: 14px 12px 8px 16px; }
+  h1 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; }
+  .icon-button {
+    width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+    border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  }
+  .icon-button svg { width: 17px; height: 17px; stroke-width: 1.8; }
+  .icon-button:hover { background: var(--hover); color: var(--text); }
+  .icon-button:active { background: var(--press); }
+
+  #list { flex: 1; overflow-y: auto; padding: 0 6px 8px; }
+  #list::-webkit-scrollbar { width: 10px; }
+  #list::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .16); border-radius: 5px; border: 3px solid var(--bg); }
+  .item {
+    display: flex; align-items: center; gap: 10px; padding: 9px 4px 9px 10px;
+    border-radius: 8px; outline: 0;
+  }
+  .item.openable { cursor: pointer; }
+  .item.openable:hover { background: var(--hover); }
+  .item.openable:active { background: var(--press); }
+  .file { width: 30px; height: 30px; flex: none; color: var(--muted); position: relative; }
+  .file svg { width: 30px; height: 30px; stroke-width: 1.3; }
+  .ext {
+    position: absolute; left: 0; right: 0; bottom: 5px; text-align: center;
+    font-size: 8px; font-weight: 700; letter-spacing: .02em; color: var(--text);
+  }
+  .item.done .file { color: var(--accent); }
+  .item.done.gone .file { color: var(--muted); }
+  .text { flex: 1; min-width: 0; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item.gone .name, .item.failed .name, .item.cancelled .name { color: var(--muted); }
+  .item.gone .name { text-decoration: line-through; }
+  .status { color: var(--muted); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item.failed .status { color: var(--danger); }
+  .bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--field); overflow: hidden; }
+  .bar span { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .25s; }
+  .bar.unknown span { width: 30%; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  .actions { display: flex; flex: none; }
+  .actions .icon-button { visibility: hidden; }
+  .item:hover .actions .icon-button, .item:focus-within .actions .icon-button,
+  .item.progress .actions .icon-button { visibility: visible; }
+
+  .empty { padding: 48px 24px; text-align: center; color: var(--muted); line-height: 1.5; }
+  .empty svg { width: 30px; height: 30px; margin: 0 auto 10px; stroke-width: 1.5; }
+
+  footer { padding: 8px 12px 12px; border-top: 1px solid var(--line); }
+  footer button {
+    width: 100%; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: transparent;
+    font-weight: 600;
+  }
+  footer button:hover:not(:disabled) { background: var(--hover); }
+  footer button:disabled { color: var(--muted); cursor: default; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Téléchargements</h1>
+    <button id="folder" class="icon-button" title="Ouvrir le dossier Téléchargements" aria-label="Ouvrir le dossier Téléchargements">
+      <svg viewBox="0 0 24 24"><path d="M3.5 7V18a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5A1.5 1.5 0 0 0 3.5 7z"/></svg>
+    </button>
+  </header>
+  <div id="list" role="list"></div>
+  <footer><button id="clear">Effacer la liste</button></footer>
+<script>
+  const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const $ = (id) => document.getElementById(id);
+
+  const FILE = '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v13.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5z"/><path d="M14 3v4h4"/></svg>';
+  const ICONS = {
+    cancel: '<svg viewBox="0 0 24 24"><path d="M17 7 7 17"/><path d="m7 7 10 10"/></svg>',
+    folder: '<svg viewBox="0 0 24 24"><path d="M3.5 7V18a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5A1.5 1.5 0 0 0 3.5 7z"/></svg>',
+    remove: '<svg viewBox="0 0 24 24"><path d="M5 7h14"/><path d="M9.5 7V5h5v2"/><path d="M7 7l.8 12.2a1 1 0 0 0 1 .8h6.4a1 1 0 0 0 1-.8L17 7"/></svg>',
+  };
+  const EMPTY = '<div class="empty"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg>Aucun téléchargement pour l\'instant.</div>';
+
+  /** Keyed by id, so progress updates do not rebuild the rows. */
+  const rows = new Map();
+
+  // Called from Rust with the whole list (most recent first).
+  let canCancel = true;
+  window.renderDownloads = ({ downloads, canCancel: cancellable }) => {
+    canCancel = cancellable;
+    const list = $("list");
+    const ids = new Set(downloads.map((d) => d.id));
+    for (const [id, el] of rows) if (!ids.has(id)) { el.remove(); rows.delete(id); }
+    if (!downloads.length) list.innerHTML = EMPTY;
+    else list.querySelector(".empty")?.remove();
+    downloads.forEach((d, index) => {
+      let el = rows.get(d.id);
+      if (!el) { el = createRow(d.id); rows.set(d.id, el); }
+      if (list.children[index] !== el) list.insertBefore(el, list.children[index] ?? null);
+      update(el, d);
+    });
+    $("clear").disabled = !downloads.some((d) => d.state !== "progress");
+  };
+
+  function createRow(id) {
+    const el = document.createElement("div");
+    el.className = "item";
+    el.setAttribute("role", "listitem");
+    el.innerHTML = `<span class="file">${FILE}<span class="ext"></span></span>
+      <span class="text"><div class="name"></div><div class="status"></div><div class="bar"><span></span></div></span>
+      <span class="actions"></span>`;
+    el.addEventListener("click", (e) => {
+      if (!e.target.closest(".actions") && el.classList.contains("openable")) send({ cmd: "opendownload", id });
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && el.classList.contains("openable")) send({ cmd: "opendownload", id });
+    });
+    return el;
+  }
+
+  function update(el, d) {
+    const name = fileName(d.path) || fileName(d.url) || "fichier";
+    const gone = d.state === "done" && !d.exists;
+    el.className = `item ${d.state}${gone ? " gone" : ""}${d.state === "done" && !gone ? " openable" : ""}`;
+    el.tabIndex = el.classList.contains("openable") ? 0 : -1;
+    el.title = d.path || d.url;
+    el.querySelector(".name").textContent = name;
+    const ext = name.includes(".") ? name.split(".").pop().slice(0, 4).toUpperCase() : "";
+    el.querySelector(".ext").textContent = ext;
+    el.querySelector(".status").textContent = statusText(d, gone);
+
+    const bar = el.querySelector(".bar");
+    bar.style.display = d.state === "progress" ? "" : "none";
+    bar.classList.toggle("unknown", d.state === "progress" && !d.total);
+    bar.firstElementChild.style.width = d.total ? `${Math.min(100, (100 * d.received) / d.total)}%` : "";
+
+    const wanted = d.state === "progress" ? (canCancel ? ["cancel"] : []) : gone ? ["remove"] : d.state === "done" ? ["folder", "remove"] : ["remove"];
+    const actions = el.querySelector(".actions");
+    if (actions.dataset.kind !== wanted.join()) {
+      actions.dataset.kind = wanted.join();
+      actions.replaceChildren(...wanted.map((kind) => actionButton(kind, d.id)));
+    }
+  }
+
+  function actionButton(kind, id) {
+    const labels = { cancel: "Annuler", folder: "Afficher dans le dossier", remove: "Retirer de la liste" };
+    const cmds = { cancel: "canceldownload", folder: "showdownload", remove: "removedownload" };
+    const b = document.createElement("button");
+    b.className = "icon-button";
+    b.title = labels[kind];
+    b.setAttribute("aria-label", labels[kind]);
+    b.innerHTML = ICONS[kind];
+    b.addEventListener("click", () => send({ cmd: cmds[kind], id }));
+    return b;
+  }
+
+  function statusText(d, gone) {
+    const host = (() => { try { return new URL(d.url).host.replace(/^www\./, ""); } catch (_) { return ""; } })();
+    switch (d.state) {
+      case "progress":
+        return d.total ? `${size(d.received)} sur ${size(d.total)}` : d.received ? `${size(d.received)} reçus` : "Démarrage…";
+      case "done":
+        return gone ? "Fichier supprimé ou déplacé" : [d.total ? size(d.total) : "", host, when(d.started)].filter(Boolean).join(" · ");
+      case "cancelled":
+        return "Annulé";
+      default:
+        return "Échec du téléchargement";
+    }
+  }
+
+  function size(bytes) {
+    const units = ["o", "Ko", "Mo", "Go", "To"];
+    let value = bytes, unit = 0;
+    while (value >= 1000 && unit < units.length - 1) { value /= 1024; unit++; }
+    const digits = unit === 0 || value >= 100 ? 0 : 1;
+    return `${value.toLocaleString("fr-FR", { maximumFractionDigits: digits, minimumFractionDigits: digits })} ${units[unit]}`;
+  }
+
+  function when(seconds) {
+    const date = new Date(seconds * 1000);
+    const today = new Date();
+    return date.toDateString() === today.toDateString()
+      ? date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+      : date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  }
+
+  function fileName(path) {
+    if (!path) return "";
+    try { if (/^https?:/.test(path)) path = decodeURIComponent(new URL(path).pathname); } catch (_) {}
+    return path.split(/[\\/]/).filter(Boolean).pop() || "";
+  }
+
+  $("folder").addEventListener("click", () => send({ cmd: "opendownloadsfolder" }));
+  $("clear").addEventListener("click", () => send({ cmd: "cleardownloads" }));
+  window.addEventListener("blur", () => send({ cmd: "closepanel" }));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") send({ cmd: "closepanel" }); });
+
+  send({ cmd: "downloadsready" });
+</script>
+</body>
+</html>

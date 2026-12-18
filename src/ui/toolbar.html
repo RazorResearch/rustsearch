@@ -142,6 +142,17 @@
   #star.on svg { fill: var(--accent); }
   #star.hidden { display: none; }
 
+  /* Downloads button: a ring fills up while files download */
+  #downloads { position: relative; }
+  #downloads .ring { position: absolute; inset: 3px; width: auto; height: auto; display: none; }
+  #downloads.active .ring { display: block; }
+  #downloads.active #downloads-icon { width: 14px; height: 14px; color: var(--accent); }
+  .ring circle { stroke-width: 2.2; fill: none; }
+  .ring .track { stroke: var(--field-border); }
+  .ring .fill { stroke: var(--accent); transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset .3s; }
+  #downloads.unknown .ring .fill { stroke-dashoffset: 66 !important; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(270deg); } }
+
   #shields {
     position: relative; width: 38px; height: 32px; margin-left: 4px; flex: none;
     display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent;
@@ -215,6 +226,10 @@
     <button id="shields" title="Boucliers" aria-label="Boucliers">
       <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.9 7 9.5 4.1-1.6 7-5.2 7-9.5V6z"/></svg>
       <span id="shields-count"></span>
+    </button>
+    <button id="downloads" title="Téléchargements (Ctrl+J)" aria-label="Téléchargements">
+      <svg id="downloads-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg>
+      <svg class="ring" viewBox="0 0 28 28" aria-hidden="true"><circle class="track" cx="14" cy="14" r="12"/><circle class="fill" cx="14" cy="14" r="12" stroke-dasharray="75.4" stroke-dashoffset="75.4"/></svg>
     </button>
     <button id="library" title="Favoris et historique (Ctrl+H)" aria-label="Favoris et historique">
       <svg viewBox="0 0 24 24"><path d="M4 5.5h7"/><path d="M4 10h7"/><path d="M4 14.5h5"/><path d="M14 4.5h6v15l-3-2.4-3 2.4z"/></svg>
@@ -373,9 +388,10 @@
   new ResizeObserver(layoutTabs).observe(tabsEl);
 
   // Called from Rust with the full tab list.
-  window.renderTabs = ({ tabs, active, shields, update, bookmark }) => {
+  window.renderTabs = ({ tabs, active, shields, update, bookmark, downloads }) => {
     renderShields(shields);
     renderStar(bookmark);
+    renderDownloads(downloads);
     $("update").classList.toggle("visible", !!update);
     if (update) $("update-label").textContent = `Mettre à jour (v${update})`;
     const ids = new Set(tabs.map((t) => t.id));
@@ -436,6 +452,24 @@
     send({ cmd: "library", x: $("library").getBoundingClientRect().right, view });
   $("library").addEventListener("click", () => window.openLibrary("bookmarks"));
 
+  // ---- Downloads ----
+
+  function renderDownloads({ active, progress }) {
+    const button = $("downloads");
+    button.classList.toggle("active", active > 0);
+    button.classList.toggle("unknown", active > 0 && progress == null);
+    const circumference = 75.4;
+    button.querySelector(".fill").style.strokeDashoffset =
+      circumference * (1 - (progress ?? 0));
+    button.title = active > 0
+      ? `${active} téléchargement${active > 1 ? "s" : ""} en cours${progress != null ? ` (${Math.round(progress * 100)} %)` : ""}`
+      : "Téléchargements (Ctrl+J)";
+  }
+  // Also called from Rust: for Ctrl+J in a page, and when a download starts.
+  window.openDownloads = () =>
+    send({ cmd: "downloads", x: $("downloads").getBoundingClientRect().right });
+  $("downloads").addEventListener("click", () => window.openDownloads());
+
   // ---- Address bar ----
 
   function setAddress(url) {
@@ -483,6 +517,7 @@
         : key === "tab" ? (e.shiftKey ? "prevtab" : "nexttab")
         : key === "d" ? "togglebookmark"
         : null;
+      if (key === "j") { e.preventDefault(); window.openDownloads(); return; }
       const view = key === "h" ? "history" : key === "o" && e.shiftKey ? "bookmarks" : null;
       if (view) { e.preventDefault(); window.openLibrary(view); return; }
     }

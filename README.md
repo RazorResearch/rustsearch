@@ -28,7 +28,7 @@ it easy to read, hack on and extend.
   move, double-click to maximize and resizable edges.
 - **Keyboard shortcuts**: Ctrl+T (new tab), Ctrl+W (close tab), Ctrl+Tab / Ctrl+Shift+Tab
   (next / previous tab), Ctrl+L (address bar), Ctrl+D (bookmark), Ctrl+H (history),
-  Ctrl+Shift+O (bookmarks). Middle-click a tab to close it.
+  Ctrl+Shift+O (bookmarks), Ctrl+J (downloads). Middle-click a tab to close it.
 - **Shields** (Windows): ads and trackers are blocked with
   [adblock-rust](https://github.com/brave/adblock-rust), the engine behind Brave, and the
   EasyList and EasyPrivacy lists. Empty ad slots are hidden. A shield button shows how many
@@ -45,6 +45,10 @@ it easy to read, hack on and extend.
   (Ctrl+Shift+O) and your history grouped by day (Ctrl+H), where entries can be opened
   (Ctrl+click or middle-click for a new tab), removed, or the whole history cleared. Both are
   saved in `rustsearch/` in your app data folder.
+- **Downloads**: files are saved to your Downloads folder and listed in a downloads panel
+  (Ctrl+J) that opens when a download starts, with progress, cancel (Windows), open, show in
+  folder and clear. The toolbar button shows overall progress. The list is kept between
+  sessions in `rustsearch/downloads.json`.
 - **Smart address bar**: type a URL (`example.com`, `localhost:8080`) or plain words to
   search with DuckDuckGo. A padlock shows whether the page uses HTTPS.
 - **Dark interface** built on a single graphite gray (`#39393b`) with an orange accent.
@@ -158,7 +162,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 - [x] Tab and address-bar keyboard shortcuts
 - [x] Offer to become the default browser
 - [ ] Configurable search engine
-- [ ] Downloads
+- [x] Downloads
 
 Ideas and pull requests are welcome: open an
 [issue](https://github.com/RazorResearch/rustsearch/issues) to discuss a feature.
