@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
 ### Added
 
 - "What's new" page, opened in a tab on the first launch of a new version (installed
@@ -57,3 +59,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Address bar that resolves URLs, hosts and search queries (DuckDuckGo).
 - App icon drawn in code, exported to `assets/` by `cargo run --example export_icon`.
 - Discord Rich Presence with a link to the GitHub repository.
+
+[Unreleased]: https://github.com/RazorResearch/rustsearch/compare/V0.2.0...HEAD
+[0.2.0]: https://github.com/RazorResearch/rustsearch/releases/tag/V0.2.0
