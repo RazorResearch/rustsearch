@@ -323,6 +323,24 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Opens a downloaded file with its default application.
+/// File types the browser shows itself, so a finished download opens in a tab. Linux's
+/// WebKitGTK has no PDF viewer, so there PDFs go to the system's viewer.
+const SHOWN_IN_BROWSER: &[&str] = if cfg!(target_os = "linux") {
+    &[]
+} else {
+    &["pdf"]
+};
+
+/// The `file://` URL to open `path` in a tab, if the browser can show that kind of file.
+pub fn browser_url(path: &str) -> Option<String> {
+    let path = std::path::Path::new(path);
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !SHOWN_IN_BROWSER.contains(&extension.as_str()) || !path.is_file() {
+        return None;
+    }
+    url::Url::from_file_path(path).ok().map(String::from)
+}
+
 pub fn open(path: &str) {
     #[cfg(windows)]
     let result = std::process::Command::new("explorer.exe").arg(path).spawn();

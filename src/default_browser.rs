@@ -92,6 +92,8 @@ mod platform {
     const APP: &str = "rustsearch";
     /// The class that opens links and HTML files with rustsearch.
     const PROG_ID: &str = "rustsearchHTML";
+    /// The class that opens PDF files with rustsearch (WebView2 has a PDF viewer).
+    const PDF_PROG_ID: &str = "rustsearchPDF";
 
     pub fn is_supported() -> bool {
         true
@@ -115,6 +117,22 @@ mod platform {
         hkcu.create_subkey(format!(r"{class}\shell\open\command"))?
             .0
             .set_value("", &open)?;
+
+        // PDF files: their own class, offered under "Open with" without taking over the
+        // user's PDF reader; the user can pick rustsearch as the default in Settings.
+        let pdf_class = format!(r"Software\Classes\{PDF_PROG_ID}");
+        hkcu.create_subkey(&pdf_class)?
+            .0
+            .set_value("", &"rustsearch PDF Document")?;
+        hkcu.create_subkey(format!(r"{pdf_class}\DefaultIcon"))?
+            .0
+            .set_value("", &icon)?;
+        hkcu.create_subkey(format!(r"{pdf_class}\shell\open\command"))?
+            .0
+            .set_value("", &open)?;
+        hkcu.create_subkey(r"Software\Classes\.pdf\OpenWithProgids")?
+            .0
+            .set_value(PDF_PROG_ID, &"")?;
 
         // The browser and what it can open, listed in Settings > Apps > Default apps.
         let client = format!(r"Software\Clients\StartMenuInternet\{APP}");
@@ -141,6 +159,7 @@ mod platform {
         for extension in [".htm", ".html", ".shtml", ".xht", ".xhtml"] {
             files.set_value(extension, &PROG_ID)?;
         }
+        files.set_value(".pdf", &PDF_PROG_ID)?;
         hkcu.create_subkey(format!(r"{capabilities}\StartMenu"))?
             .0
             .set_value("StartMenuInternet", &APP)?;

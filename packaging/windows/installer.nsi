@@ -616,6 +616,8 @@ Section Uninstall
   DeleteRegKey HKCU "Software\Clients\StartMenuInternet\rustsearch"
   DeleteRegValue HKCU "Software\RegisteredApplications" "rustsearch"
   DeleteRegKey HKCU "Software\Classes\rustsearchHTML"
+  DeleteRegKey HKCU "Software\Classes\rustsearchPDF"
+  DeleteRegValue HKCU "Software\Classes\.pdf\OpenWithProgids" "rustsearchPDF"
 
   ; Delete uninstaller
   Delete "$INSTDIR\uninstall.exe"

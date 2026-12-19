@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Site requests in rustsearch's own prompt instead of Edge's: camera, microphone, location,
+  notifications, clipboard and the other permissions (Windows; a choice is remembered per
+  site, closing the prompt refuses once), opening another application from a link
+  (Windows), and sites asking to open `mailto:` and other links, such as Gmail (all
+  platforms). Once allowed, those links open on the chosen site in a new tab.
+
+- PDF files open in rustsearch (Windows, macOS), with the engine's viewer: from a link,
+  from the address bar (type or paste a file path, quotes included), by dropping a file on
+  the window, and from the downloads panel. On Windows rustsearch is offered under "Open
+  with" for PDF files and can be chosen as the default PDF reader; the uninstaller removes it.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

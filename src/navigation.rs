@@ -6,6 +6,8 @@ use crate::search::Search;
 
 /// Resolves address-bar input to a URL:
 /// - a full URL (`https://…`, `file://…`, `about:…`) is used as is;
+/// - the path of a file on this computer (`C:\Users\me\doc.pdf`, with or without the
+///   quotes of Explorer's "Copy as path") opens that file;
 /// - something that looks like a host (`example.com`, `localhost:8080`) gets `https://`
 ///   (or `http://` for localhost);
 /// - anything else becomes a search with the chosen engine;
@@ -22,6 +24,10 @@ pub fn resolve_input(input: &str, search: &Search) -> Url {
         return url;
     }
 
+    if let Some(url) = local_file(input) {
+        return url;
+    }
+
     if looks_like_host(input) {
         let scheme = if is_local(input) { "http" } else { "https" };
         if let Ok(url) = Url::parse(&format!("{scheme}://{input}")) {
@@ -30,6 +36,15 @@ pub fn resolve_input(input: &str, search: &Search) -> Url {
     }
 
     search.search_url(input)
+}
+
+/// A `file://` URL for an absolute path to an existing file, quoted or not.
+fn local_file(input: &str) -> Option<Url> {
+    let path = std::path::Path::new(input.trim_matches('"'));
+    if !path.is_absolute() || !path.is_file() {
+        return None;
+    }
+    Url::from_file_path(path).ok()
 }
 
 /// Resolves a command-line argument: an existing file (an HTML file opened from Explorer)
@@ -102,6 +117,23 @@ mod tests {
         let url = resolve("rust web browser");
         assert_eq!(url.host_str(), Some("duckduckgo.com"));
         assert_eq!(url.query(), Some("q=rust+web+browser"));
+    }
+
+    #[test]
+    fn typed_paths_open_local_files() {
+        let file =
+            std::env::temp_dir().join(format!("rustsearch-typed-{}.pdf", std::process::id()));
+        std::fs::write(&file, b"%PDF-1.4").unwrap();
+        let path = file.to_str().unwrap().to_owned();
+        let plain = resolve_input(&path, &Search::default());
+        let quoted = resolve_input(&format!("\"{path}\""), &Search::default());
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(plain.scheme(), "file");
+        assert!(plain.path().ends_with(".pdf"));
+        assert_eq!(quoted, plain);
+        // A path that does not exist is still a search.
+        let missing = resolve_input(&path, &Search::default());
+        assert_ne!(missing.scheme(), "file");
     }
 
     #[test]

@@ -1977,6 +1977,7 @@ dependencies = [
  "anyhow",
  "dirs",
  "discord-rich-presence",
+ "percent-encoding",
  "png",
  "self-replace",
  "semver",

@@ -21,6 +21,7 @@ mod discord;
 mod downloads;
 mod library;
 mod navigation;
+mod permissions;
 mod profile;
 mod search;
 mod shields;
@@ -45,7 +46,9 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Theme, Window, WindowBuilder},
 };
-use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder, dpi};
+use wry::{
+    DragDropEvent, NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder, dpi,
+};
 
 /// Height of the toolbar webview: tab strip (38 px) + navigation bar (44 px).
 const TOOLBAR_HEIGHT: f64 = 82.0;
@@ -67,6 +70,9 @@ const PROMPT_WIDTH: f64 = 440.0;
 const PROMPT_HEIGHT: f64 = 176.0;
 /// Delay before asking to become the default browser, so the first page shows first.
 const PROMPT_DELAY: Duration = Duration::from_secs(2);
+const PERMISSION_HTML: &str = include_str!("ui/permission.html");
+const PERMISSION_WIDTH: f64 = 380.0;
+const PERMISSION_HEIGHT: f64 = 172.0;
 
 /// Injected in every page:
 /// - asks for the page's cosmetic filters (CSS hiding ad slots), as early as possible, then
@@ -130,6 +136,16 @@ window.addEventListener("keydown", (e) => {
     post({ msg: cmd });
   }
 }, true);
+
+// A site asking to open links (Gmail and mailto:) is asked in rustsearch's prompt.
+if (window === window.top && Navigator.prototype.registerProtocolHandler) {
+  const register = function registerProtocolHandler(scheme, url) {
+    post({ msg: "protocolhandler", scheme: String(scheme), url: new URL(url, location.href).href });
+  };
+  Object.defineProperty(Navigator.prototype, "registerProtocolHandler", {
+    value: register, writable: true, configurable: true,
+  });
+}
 })();
 "##;
 
@@ -235,6 +251,13 @@ enum Command {
     DismissDefaultPrompt {
         never: bool,
     },
+    /// The permission prompt is ready for its request.
+    PermissionReady,
+    /// The user's answer in the permission prompt.
+    PermissionAnswer {
+        id: permissions::RequestId,
+        answer: permissions::Answer,
+    },
     Drag,
     Minimize,
     Maximize,
@@ -259,6 +282,10 @@ enum PageMessage {
     History,
     Bookmarks,
     Downloads,
+    ProtocolHandler {
+        scheme: String,
+        url: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -297,6 +324,23 @@ enum UserEvent {
     },
     /// A page asked to open a link in a new window (`target="_blank"`, `window.open`).
     OpenInNewTab(String),
+    /// A page asks for a permission (camera, location…); WebView2 holds it until answered.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Permission(permissions::Request),
+    /// A page wants to start the application for `uri` (WebView2 cancelled it).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    ExternalApp {
+        tab: TabId,
+        uri: String,
+        origin: String,
+    },
+    /// A page called `navigator.registerProtocolHandler`.
+    ProtocolHandler {
+        tab: TabId,
+        page: String,
+        scheme: String,
+        url: String,
+    },
     /// Loads `url` in a tab (used to replace a navigation by its cleaned-up URL).
     LoadUrl {
         tab: TabId,
@@ -352,6 +396,12 @@ struct Browser {
     /// Windows: id of each tab's fingerprinting protection script, to replace it when
     /// shields are turned on or off for a site.
     fingerprint_scripts: HashMap<TabId, String>,
+    /// Sites that open `mailto:` and other links; shared with the tabs' navigation handlers.
+    protocols: Rc<RefCell<permissions::Protocols>>,
+    /// What sites ask for, oldest first, shown one at a time for the active tab.
+    permission_requests: Vec<permissions::Request>,
+    /// The permission prompt and the request it shows.
+    permission_prompt: Option<(permissions::RequestId, WebView)>,
 }
 
 fn main() -> Result<()> {
@@ -401,6 +451,9 @@ fn main() -> Result<()> {
         context,
         default_prompt: None,
         fingerprint_scripts: HashMap::new(),
+        protocols: Rc::new(RefCell::new(permissions::Protocols::load())),
+        permission_requests: Vec::new(),
+        permission_prompt: None,
     };
     // `rustsearch <url, file or search>` opens that page instead of the home page; this is
     // also how links and HTML files reach rustsearch when it is the default browser.
@@ -492,6 +545,10 @@ impl Browser {
         match event {
             UserEvent::Command(cmd) => return self.handle_command(cmd),
             UserEvent::PageLoad { tab, url, loading } => {
+                if loading {
+                    let site = permissions::site_of(&url);
+                    self.drop_permission_requests(|r| r.tab == tab && r.site != site);
+                }
                 if let Some(tab) = self.tabs.get_mut(tab) {
                     if loading && tab.url != url {
                         tab.blocked = 0;
@@ -558,6 +615,32 @@ impl Browser {
                 }
             }
             UserEvent::OpenInNewTab(url) => log_err(self.open_tab(&url)),
+            UserEvent::Permission(request) => self.add_permission_request(request),
+            UserEvent::ExternalApp { tab, uri, origin } => {
+                if permissions::may_launch(&uri) {
+                    let site = permissions::site_of(&origin);
+                    let request =
+                        permissions::Request::new(tab, site, permissions::Kind::App { uri });
+                    self.add_permission_request(request);
+                }
+            }
+            UserEvent::ProtocolHandler {
+                tab,
+                page,
+                scheme,
+                url,
+            } => {
+                let site = permissions::site_of(&page);
+                if let Some(scheme) = permissions::check_protocol_handler(&scheme, &url, &page)
+                    && self.protocols.borrow().should_ask(&site, &scheme, &url)
+                    && !self.permission_requests.iter().any(|r| {
+                        r.tab == tab && matches!(&r.kind, permissions::Kind::Protocol { scheme: s, .. } if *s == scheme)
+                    })
+                {
+                    let kind = permissions::Kind::Protocol { scheme, url };
+                    self.add_permission_request(permissions::Request::new(tab, site, kind));
+                }
+            }
         }
         self.render();
         Flow::Continue
@@ -579,6 +662,7 @@ impl Browser {
                 if let Some(id) = id.or(self.tabs.active_id()) {
                     self.tabs.remove(id); // dropping the WebView destroys it
                     self.fingerprint_scripts.remove(&id);
+                    self.drop_permission_requests(|request| request.tab == id);
                 }
                 if self.tabs.is_empty() {
                     return Flow::Exit;
@@ -637,7 +721,11 @@ impl Browser {
             Command::OpenDownload { id } => {
                 if let Some(path) = self.downloads.get(id).map(|d| d.path.clone()) {
                     self.close_panel();
-                    downloads::open(&path);
+                    // PDFs open in a tab here, where the engine can show them.
+                    match downloads::browser_url(&path) {
+                        Some(url) => log_err(self.open_tab(&url)),
+                        None => downloads::open(&path),
+                    }
                 }
             }
             Command::ShowDownload { id } => {
@@ -709,6 +797,8 @@ impl Browser {
                 self.default_prompt = None;
                 default_browser::make_default();
             }
+            Command::PermissionReady => self.push_permission(),
+            Command::PermissionAnswer { id, answer } => self.answer_permission(id, answer),
             Command::DismissDefaultPrompt { never } => {
                 self.default_prompt = None;
                 if never {
@@ -742,6 +832,7 @@ impl Browser {
             &mut self.context,
             self.proxy.clone(),
             &self.shields,
+            &self.protocols,
             id,
             url,
         )?;
@@ -783,6 +874,7 @@ impl Browser {
             .with_html(DEFAULT_BROWSER_HTML)
             .with_bounds(default_prompt_bounds(&self.window))
             .with_background_color(CHROME)
+            .with_drag_drop_handler(drop_opens_tabs(self.proxy.clone()))
             .with_ipc_handler(move |request| {
                 if let Ok(cmd) = serde_json::from_str::<Command>(request.body()) {
                     let _ = proxy.send_event(UserEvent::Command(cmd));
@@ -794,7 +886,7 @@ impl Browser {
     }
 
     /// Shows the active tab's webview and hides the others.
-    fn show_active(&self) {
+    fn show_active(&mut self) {
         let active = self.tabs.active_id();
         for tab in self.tabs.iter() {
             log_err(tab.view.set_visible(Some(tab.id) == active));
@@ -802,6 +894,102 @@ impl Browser {
         if let Some(tab) = self.tabs.active() {
             log_err(tab.view.focus());
         }
+        self.show_permission();
+    }
+
+    fn add_permission_request(&mut self, request: permissions::Request) {
+        self.permission_requests.push(request);
+        self.show_permission();
+    }
+
+    /// Shows the oldest request of the active tab, if it is not already shown. The prompt
+    /// is not focused: a request arriving while the user types must not take the keys.
+    fn show_permission(&mut self) {
+        let active = self.tabs.active_id();
+        let next = self
+            .permission_requests
+            .iter()
+            .find(|request| Some(request.tab) == active)
+            .map(|request| request.id);
+        if self.permission_prompt.as_ref().map(|(id, _)| *id) == next {
+            return;
+        }
+        self.permission_prompt = None;
+        let Some(id) = next else { return };
+        let proxy = self.proxy.clone();
+        let prompt = webview_builder(&mut self.context)
+            .with_html(PERMISSION_HTML)
+            .with_bounds(permission_prompt_bounds(&self.window))
+            .with_background_color(CHROME)
+            .with_drag_drop_handler(drop_opens_tabs(self.proxy.clone()))
+            .with_ipc_handler(move |request| {
+                if let Ok(cmd) = serde_json::from_str::<Command>(request.body()) {
+                    let _ = proxy.send_event(UserEvent::Command(cmd));
+                }
+            })
+            .build_as_child(&self.window);
+        match prompt {
+            Ok(prompt) => self.permission_prompt = Some((id, prompt)),
+            Err(err) => eprintln!("permissions: could not show the prompt: {err}"),
+        }
+    }
+
+    /// Sends the shown request to the permission prompt.
+    fn push_permission(&self) {
+        let Some((id, prompt)) = &self.permission_prompt else {
+            return;
+        };
+        let Some(request) = self.permission_requests.iter().find(|r| r.id == *id) else {
+            return;
+        };
+        if let Ok(json) = serde_json::to_string(request) {
+            log_err(prompt.evaluate_script(&format!("window.renderRequest({json})")));
+        }
+    }
+
+    fn answer_permission(&mut self, id: permissions::RequestId, answer: permissions::Answer) {
+        use permissions::{Answer, Kind};
+        let Some(index) = self.permission_requests.iter().position(|r| r.id == id) else {
+            return;
+        };
+        let request = self.permission_requests.remove(index);
+        match (&request.kind, answer) {
+            (Kind::Protocol { scheme, url }, Answer::Allow) => {
+                self.protocols
+                    .borrow_mut()
+                    .allow(&request.site, scheme, url);
+            }
+            (Kind::Protocol { scheme, .. }, Answer::Block) => {
+                self.protocols.borrow_mut().block(&request.site, scheme);
+            }
+            (Kind::Protocol { .. }, Answer::Dismiss) => {}
+            (Kind::App { uri }, Answer::Allow) => permissions::launch(uri),
+            (Kind::App { .. }, _) => {}
+            #[cfg(windows)]
+            (_, answer) => permissions::webview2::answer(request.id, answer),
+            #[cfg(not(windows))]
+            _ => {}
+        }
+        self.show_permission();
+        // Back to the page, which was waiting for the answer.
+        if let Some(tab) = self.tabs.active() {
+            log_err(tab.view.focus());
+        }
+    }
+
+    /// Refuses (this time only) and forgets the requests matching `filter`.
+    fn drop_permission_requests(&mut self, filter: impl Fn(&permissions::Request) -> bool) {
+        let (dropped, kept) = std::mem::take(&mut self.permission_requests)
+            .into_iter()
+            .partition(|request| filter(request));
+        self.permission_requests = kept;
+        #[cfg(windows)]
+        for request in &dropped {
+            permissions::webview2::answer(request.id, permissions::Answer::Dismiss);
+        }
+        #[cfg(not(windows))]
+        drop(dropped);
+        self.show_permission();
     }
 
     /// Opens the shields panel below the toolbar, its right edge at `x` (toolbar pixels).
@@ -847,6 +1035,7 @@ impl Browser {
             .with_html(html)
             .with_bounds(bounds)
             .with_background_color(CHROME)
+            .with_drag_drop_handler(drop_opens_tabs(self.proxy.clone()))
             .with_ipc_handler(move |request| {
                 if let Ok(cmd) = serde_json::from_str::<Command>(request.body()) {
                     let _ = proxy.send_event(UserEvent::Command(cmd));
@@ -944,6 +1133,9 @@ impl Browser {
         if let Some(prompt) = &self.default_prompt {
             log_err(prompt.set_bounds(default_prompt_bounds(&self.window)));
         }
+        if let Some((_, prompt)) = &self.permission_prompt {
+            log_err(prompt.set_bounds(permission_prompt_bounds(&self.window)));
+        }
         let js = format!("window.setMaximized({})", self.window.is_maximized());
         log_err(self.toolbar.evaluate_script(&js));
     }
@@ -1017,6 +1209,22 @@ fn navigate(content: &WebView, cmd: Command, search: &search::Search) -> wry::Re
 
 /// A webview builder with the settings every webview of the window must share: the same
 /// profile and, on Windows, the same browser arguments.
+/// Drop handler for the browser's own views (toolbar, panels, prompt): a file dropped on
+/// them opens in a new tab instead of replacing the view. Pages keep the engine's own
+/// handling, so a file dropped on a page opens in its tab and file inputs still accept drops.
+fn drop_opens_tabs(proxy: EventLoopProxy<UserEvent>) -> impl Fn(DragDropEvent) -> bool + 'static {
+    move |event| {
+        if let DragDropEvent::Drop { paths, .. } = event {
+            for path in paths.iter().filter(|path| path.is_file()) {
+                if let Ok(url) = url::Url::from_file_path(path) {
+                    let _ = proxy.send_event(UserEvent::OpenInNewTab(url.into()));
+                }
+            }
+        }
+        true
+    }
+}
+
 fn webview_builder(context: &mut WebContext) -> WebViewBuilder<'_> {
     let builder = WebViewBuilder::new_with_web_context(context);
     #[cfg(windows)]
@@ -1052,6 +1260,7 @@ fn build_toolbar(
         .with_html(TOOLBAR_HTML)
         .with_bounds(bounds)
         .with_background_color(CHROME)
+        .with_drag_drop_handler(drop_opens_tabs(proxy.clone()))
         .with_ipc_handler(
             move |request| match serde_json::from_str::<Command>(request.body()) {
                 Ok(cmd) => {
@@ -1069,9 +1278,11 @@ fn build_content(
     context: &mut WebContext,
     proxy: EventLoopProxy<UserEvent>,
     shields: &Rc<RefCell<Shields>>,
+    protocols: &Rc<RefCell<permissions::Protocols>>,
     tab: TabId,
     url: &str,
 ) -> Result<(WebView, Option<String>)> {
+    let link_protocols = protocols.clone();
     let (_, bounds) = layout(window);
     let fingerprint_js = shields.borrow().fingerprint_script();
     let load_proxy = proxy.clone();
@@ -1148,11 +1359,27 @@ fn build_content(
                     view: LibraryView::Bookmarks,
                 }),
                 Ok(PageMessage::Downloads) => UserEvent::Command(Command::Downloads { x: None }),
+                Ok(PageMessage::ProtocolHandler {
+                    scheme,
+                    url: handler,
+                }) => UserEvent::ProtocolHandler {
+                    tab,
+                    page: url,
+                    scheme,
+                    url: handler,
+                },
                 Err(_) => return,
             };
             let _ = proxy.send_event(event);
         })
         .with_navigation_handler(move |url| {
+            // A link such as mailto: opens with the site the user chose for it, in a new tab.
+            if !url.starts_with("http")
+                && let Some(page) = link_protocols.borrow().url_for(&url)
+            {
+                let _ = nav_proxy.send_event(UserEvent::OpenInNewTab(page));
+                return false;
+            }
             if let Some(clean) = shields::privacy::strip_tracking_params(&url) {
                 let _ = nav_proxy.send_event(UserEvent::LoadUrl { tab, url: clean });
                 return false;
@@ -1189,6 +1416,20 @@ fn build_content(
         log_err(downloads::webview2::install(&webview, move |event| {
             let _ = download_proxy.send_event(UserEvent::Download(event));
         }));
+        let permission_proxy = proxy_for_downloads.clone();
+        let launch_proxy = proxy_for_downloads.clone();
+        log_err(permissions::webview2::install(
+            &webview,
+            move |id, page, kind| {
+                let site = permissions::site_of(&page);
+                let mut request = permissions::Request::new(tab, site, kind);
+                request.id = id;
+                let _ = permission_proxy.send_event(UserEvent::Permission(request));
+            },
+            move |uri, origin| {
+                let _ = launch_proxy.send_event(UserEvent::ExternalApp { tab, uri, origin });
+            },
+        ));
         let id = shields::webview2::add_script(&webview, &fingerprint_js)
             .inspect_err(|err| eprintln!("shields: fingerprinting script: {err}"))
             .ok();
@@ -1202,6 +1443,22 @@ fn build_content(
     };
 
     Ok((webview, fingerprint_script))
+}
+
+/// Where the permission prompt goes: below the toolbar, under the start of the address
+/// bar, where the site's name is.
+fn permission_prompt_bounds(window: &Window) -> Rect {
+    let (toolbar, _) = layout(window);
+    let (dpi::Position::Logical(origin), dpi::Size::Logical(size)) =
+        (toolbar.position, toolbar.size)
+    else {
+        unreachable!("layout() returns logical bounds");
+    };
+    let width = PERMISSION_WIDTH.min(size.width - 16.0);
+    Rect {
+        position: dpi::LogicalPosition::new(origin.x + 8.0, origin.y + size.height + 6.0).into(),
+        size: dpi::LogicalSize::new(width, PERMISSION_HEIGHT).into(),
+    }
 }
 
 /// Where the default browser prompt goes: below the toolbar, near the right edge.

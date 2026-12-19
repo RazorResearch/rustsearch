@@ -49,6 +49,13 @@ it easy to read, hack on and extend.
   (Ctrl+J) that opens when a download starts, with progress, cancel (Windows), open, show in
   folder and clear. The toolbar button shows overall progress. The list is kept between
   sessions in `rustsearch/downloads.json`.
+- **Permission prompts**: when a site asks for the camera, microphone, location,
+  notifications or to open `mailto:` links (Gmail), rustsearch asks in its own prompt;
+  allowed mail sites then open `mailto:` links in a new tab.
+- **PDF files** (Windows, macOS): PDFs open in a tab with the built-in viewer (zoom,
+  search, print, save), from a link, a file path typed in the address bar, a file dropped on
+  the window or the downloads panel. On Windows, rustsearch appears under *Open with* for
+  PDFs and can be set as the default PDF reader.
 - **Smart address bar**: type a URL (`example.com`, `localhost:8080`) or plain words to
   search with your search engine. A padlock shows whether the page uses HTTPS.
 - **Choice of search engine**: DuckDuckGo (default), Brave Search, Startpage, Qwant, Ecosia,
