@@ -223,7 +223,9 @@ mod platform {
             read: impl FnOnce(&mut dyn Read) -> io::Result<T>,
         ) -> io::Result<T> {
             let (mut stream, _) = self.0.accept()?;
-            stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+            // macOS refuses this once the sender has closed its end. Its message is then
+            // complete, and reading it cannot block.
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
             read(&mut stream)
         }
     }
