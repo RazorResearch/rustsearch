@@ -234,6 +234,9 @@
     <button id="library" title="Favoris et historique (Ctrl+H)" aria-label="Favoris et historique">
       <svg viewBox="0 0 24 24"><path d="M4 5.5h7"/><path d="M4 10h7"/><path d="M4 14.5h5"/><path d="M14 4.5h6v15l-3-2.4-3 2.4z"/></svg>
     </button>
+    <button id="settings" title="Paramètres" aria-label="Paramètres">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
   </div>
 
 <script>
@@ -388,7 +391,8 @@
   new ResizeObserver(layoutTabs).observe(tabsEl);
 
   // Called from Rust with the full tab list.
-  window.renderTabs = ({ tabs, active, shields, update, bookmark, downloads }) => {
+  window.renderTabs = ({ tabs, active, shields, update, bookmark, downloads, search }) => {
+    address.placeholder = `Rechercher avec ${search} ou saisir une adresse`;
     renderShields(shields);
     renderStar(bookmark);
     renderDownloads(downloads);
@@ -469,6 +473,8 @@
   window.openDownloads = () =>
     send({ cmd: "downloads", x: $("downloads").getBoundingClientRect().right });
   $("downloads").addEventListener("click", () => window.openDownloads());
+  $("settings").addEventListener("click", () =>
+    send({ cmd: "settings", x: $("settings").getBoundingClientRect().right }));
 
   // ---- Address bar ----
 

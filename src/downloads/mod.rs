@@ -43,6 +43,8 @@ pub enum Event {
         received: u64,
         total: Option<u64>,
     },
+    /// Windows only: elsewhere the end is known by URL (`FinishedUrl`).
+    #[cfg_attr(not(windows), allow(dead_code))]
     Finished {
         id: DownloadId,
         state: State,

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Choice of search engine in a new settings panel: DuckDuckGo, Brave Search, Startpage,
+  Qwant, Ecosia, Google, Bing or a custom address with `%s`. The engine's home page is the
+  home page, and the address bar shows which engine searches.
+- Several words on the command line are searched as one query.
 - Downloads: saved to the Downloads folder, with a downloads panel (Ctrl+J) that opens when
   a download starts, a progress ring on the toolbar button, and open, show in folder, cancel
   (Windows) and clear actions. Edge's own download bubble is replaced.

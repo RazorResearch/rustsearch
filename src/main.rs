@@ -22,6 +22,7 @@ mod downloads;
 mod library;
 mod navigation;
 mod profile;
+mod search;
 mod shields;
 mod tabs;
 mod updater;
@@ -57,6 +58,9 @@ const LIBRARY_HEIGHT: f64 = 540.0;
 const DOWNLOADS_HTML: &str = include_str!("ui/downloads.html");
 const DOWNLOADS_WIDTH: f64 = 380.0;
 const DOWNLOADS_HEIGHT: f64 = 460.0;
+const SETTINGS_HTML: &str = include_str!("ui/settings.html");
+const SETTINGS_WIDTH: f64 = 360.0;
+const SETTINGS_HEIGHT: f64 = 560.0;
 const DEFAULT_BROWSER_HTML: &str = include_str!("ui/default_browser.html");
 const PROMPT_WIDTH: f64 = 440.0;
 const PROMPT_HEIGHT: f64 = 176.0;
@@ -205,6 +209,18 @@ enum Command {
     },
     ClearDownloads,
     OpenDownloadsFolder,
+    /// Opens or closes the settings panel, aligned on the toolbar button ending at `x`.
+    Settings {
+        x: f64,
+    },
+    SettingsReady,
+    SetSearchEngine {
+        id: String,
+    },
+    /// A custom search engine, from its address with `%s` for the query.
+    SetCustomSearch {
+        template: String,
+    },
     ToggleShields,
     PanelReady,
     ClosePanel,
@@ -255,6 +271,7 @@ enum PanelKind {
     Shields,
     Library,
     Downloads,
+    Settings,
 }
 
 struct Panel {
@@ -316,6 +333,8 @@ struct Browser {
     /// History and bookmarks.
     library: library::Library,
     downloads: downloads::Downloads,
+    /// The search engine, also giving the home page.
+    search: search::Search,
     /// When the panel last closed: clicking the shields button closes it through `blur`
     /// just before the click arrives, and that click must not reopen it.
     panel_closed_at: Option<(PanelKind, Instant)>,
@@ -372,6 +391,7 @@ fn main() -> Result<()> {
         panel: None,
         library: library::Library::load(),
         downloads: downloads::Downloads::load(),
+        search: search::Search::load(),
         panel_closed_at: None,
         library_view: LibraryView::Bookmarks,
         update_ready: None,
@@ -381,10 +401,13 @@ fn main() -> Result<()> {
     };
     // `rustsearch <url, file or search>` opens that page instead of the home page; this is
     // also how links and HTML files reach rustsearch when it is the default browser.
-    let start = std::env::args().nth(1).map_or_else(
-        || navigation::HOME_URL.to_owned(),
-        |arg| navigation::resolve_launch_arg(&arg).into(),
-    );
+    // Several words (`rustsearch rust web browser`) are one search.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let start = if args.is_empty() {
+        browser.search.home_url()
+    } else {
+        navigation::resolve_launch_arg(&args.join(" "), &browser.search).into()
+    };
     browser.open_tab(&start)?;
     #[cfg(windows)]
     if let Some(tab) = browser.tabs.active() {
@@ -539,7 +562,8 @@ impl Browser {
             Command::Maximize => window.set_maximized(!window.is_maximized()),
             Command::Close => return Flow::Exit,
             Command::NewTab => {
-                log_err(self.open_tab(navigation::HOME_URL));
+                let home = self.search.home_url();
+                log_err(self.open_tab(&home));
                 self.focus_address();
             }
             Command::CloseTab { id } => {
@@ -587,6 +611,16 @@ impl Browser {
                 log_err(self.toolbar.evaluate_script("window.openDownloads()"));
             }
             Command::DownloadsReady => self.push_downloads(),
+            Command::Settings { x } => self.toggle_panel(PanelKind::Settings, x),
+            Command::SettingsReady => self.push_settings(None),
+            Command::SetSearchEngine { id } => {
+                self.search.select(&id);
+                self.push_settings(None);
+            }
+            Command::SetCustomSearch { template } => {
+                let error = self.search.select_custom(&template).err();
+                self.push_settings(error);
+            }
             Command::OpenDownload { id } => {
                 if let Some(path) = self.downloads.get(id).map(|d| d.path.clone()) {
                     self.close_panel();
@@ -679,7 +713,7 @@ impl Browser {
             }
             nav => {
                 if let Some(tab) = self.tabs.active() {
-                    log_err(navigate(&tab.view, nav));
+                    log_err(navigate(&tab.view, nav, &self.search));
                 }
             }
         }
@@ -782,6 +816,7 @@ impl Browser {
             PanelKind::Shields => (SHIELDS_HTML, PANEL_WIDTH, PANEL_HEIGHT),
             PanelKind::Library => (LIBRARY_HTML, LIBRARY_WIDTH, LIBRARY_HEIGHT),
             PanelKind::Downloads => (DOWNLOADS_HTML, DOWNLOADS_WIDTH, DOWNLOADS_HEIGHT),
+            PanelKind::Settings => (SETTINGS_HTML, SETTINGS_WIDTH, SETTINGS_HEIGHT),
         };
         let (_, content) = layout(&self.window);
         let dpi::Size::Logical(content_size) = content.size else {
@@ -816,6 +851,26 @@ impl Browser {
         if let Some(panel) = self.panel.take() {
             self.panel_closed_at = Some((panel.kind, Instant::now()));
         }
+    }
+
+    /// Sends the settings to the settings panel, if it is open, with an error to show.
+    fn push_settings(&self, error: Option<&str>) {
+        let Some(panel) = &self.panel else { return };
+        if panel.kind != PanelKind::Settings {
+            return;
+        }
+        let data = serde_json::json!({
+            "engines": search::ENGINES,
+            "current": self.search.current_id(),
+            "custom": self.search.custom(),
+            "error": error,
+            "version": env!("CARGO_PKG_VERSION"),
+        });
+        log_err(
+            panel
+                .webview
+                .evaluate_script(&format!("window.renderSettings({data})")),
+        );
     }
 
     /// Sends the download list to the downloads panel, if it is open.
@@ -901,6 +956,7 @@ impl Browser {
                 "can": library::is_recordable(url),
                 "on": self.library.is_bookmarked(url),
             },
+            "search": self.search.name(),
             "downloads": {
                 "active": active_downloads,
                 "progress": download_progress,
@@ -926,14 +982,14 @@ impl Browser {
 }
 
 /// Navigation commands that apply to the active tab.
-fn navigate(content: &WebView, cmd: Command) -> wry::Result<()> {
+fn navigate(content: &WebView, cmd: Command, search: &search::Search) -> wry::Result<()> {
     match cmd {
         Command::Navigate { input } => {
-            let url = navigation::resolve_input(&input);
+            let url = navigation::resolve_input(&input, search);
             let clean = shields::privacy::strip_tracking_params(url.as_str());
             content.load_url(clean.as_deref().unwrap_or(url.as_str()))
         }
-        Command::Home => content.load_url(navigation::HOME_URL),
+        Command::Home => content.load_url(&search.home_url()),
         Command::Back => content.evaluate_script("history.back()"),
         Command::Forward => content.evaluate_script("history.forward()"),
         Command::Reload => content.reload(),

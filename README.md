@@ -50,7 +50,10 @@ it easy to read, hack on and extend.
   folder and clear. The toolbar button shows overall progress. The list is kept between
   sessions in `rustsearch/downloads.json`.
 - **Smart address bar**: type a URL (`example.com`, `localhost:8080`) or plain words to
-  search with DuckDuckGo. A padlock shows whether the page uses HTTPS.
+  search with your search engine. A padlock shows whether the page uses HTTPS.
+- **Choice of search engine**: DuckDuckGo (default), Brave Search, Startpage, Qwant, Ecosia,
+  Google, Bing, or any engine from its address (`https://example.com/search?q=%s`), picked in
+  the settings panel (gear button). Its home page is also the browser's home page.
 - **Dark interface** built on a single graphite gray (`#39393b`) with an orange accent.
 - **Automatic updates** (Windows): new releases are downloaded from GitHub, checked against
   their SHA-256 checksum and installed in the background; a button offers to restart.
@@ -161,7 +164,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 - [ ] Address bar suggestions from history and bookmarks
 - [x] Tab and address-bar keyboard shortcuts
 - [x] Offer to become the default browser
-- [ ] Configurable search engine
+- [x] Configurable search engine
 - [x] Downloads
 
 Ideas and pull requests are welcome: open an
