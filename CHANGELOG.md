@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-19
+
 ### Added
 
 - Site requests in rustsearch's own prompt instead of Edge's: camera, microphone, location,
@@ -78,5 +80,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App icon drawn in code, exported to `assets/` by `cargo run --example export_icon`.
 - Discord Rich Presence with a link to the GitHub repository.
 
-[Unreleased]: https://github.com/RazorResearch/rustsearch/compare/V0.2.0...HEAD
+[Unreleased]: https://github.com/RazorResearch/rustsearch/compare/V0.2.1...HEAD
+[0.2.1]: https://github.com/RazorResearch/rustsearch/compare/V0.2.0...V0.2.1
 [0.2.0]: https://github.com/RazorResearch/rustsearch/releases/tag/V0.2.0
