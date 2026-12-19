@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Address bar suggestions from bookmarks and history: type part of an address or a title
+  (accents are optional), pick a page with the arrow keys or the mouse, middle-click or
+  Ctrl+click to open it in a new tab. Pages visited often and recently come first. The list
+  is computed on your computer: nothing you type is sent anywhere before you press Enter.
+
+### Changed
+
+- The "What's new" page covers suggestions, PDF files and permission prompts.
+
+### Fixed
+
+- The address bar kept showing the previous address when it was left by clicking elsewhere
+  and the page then changed.
+- The permission and default browser prompts no longer take the keyboard while you type.
+- Opening a link or a file from another application while rustsearch is running opens a tab
+  in its window, and brings it to the front, instead of opening a second window.
+
 ## [0.2.1] - 2026-12-19
 
 ### Added

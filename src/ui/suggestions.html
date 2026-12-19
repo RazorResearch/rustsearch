@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    color-scheme: dark;
+    /* Same palette as the toolbar, built on #39393b. */
+    --bg: #4a4a4d; --text: #f0f0f2; --muted: #b4b4b9; --line: rgb(255 255 255 / .12);
+    --accent: #e8743a; --hover: rgb(255 255 255 / .06); --selected: rgb(255 255 255 / .13);
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
+  /* Keep the padding, border and row height in sync with SUGGESTION* in main.rs. */
+  body {
+    box-sizing: border-box; padding: 6px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text);
+    font: 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .row {
+    position: relative; height: 36px; box-sizing: border-box; padding: 0 12px 0 10px; border-radius: 8px;
+    display: flex; align-items: center; gap: 12px; cursor: pointer; white-space: nowrap;
+  }
+  .row:hover { background: var(--hover); }
+  .row.selected { background: var(--selected); }
+  .row.selected::before {
+    content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--accent);
+  }
+  .row svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+  .row.bookmark svg { color: var(--accent); fill: var(--accent); }
+  .title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* A long title and a long address share the row, the title keeping the larger part. */
+  .address {
+    flex: 0 1 auto; min-width: 0; max-width: 45%; margin-left: auto; overflow: hidden; text-overflow: ellipsis;
+    color: var(--muted); font-size: 12px;
+  }
+  .note { flex: 0 1 auto; min-width: 0; max-width: 60%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+  mark { background: none; color: inherit; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="list" role="listbox" aria-label="Suggestions"></div>
+<script>
+  const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const list = document.getElementById("list");
+  // No site icons: loading them would contact the sites while the user is typing.
+  const ICONS = {
+    bookmark: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+    history: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+    open: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+  };
+
+  const fold = (text) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  function shortAddress(url) {
+    const text = url.replace(/^(https?|file):\/\/\/?(www\.)?/i, "").replace(/\/$/, "");
+    try { return decodeURI(text); } catch { return text; }
+  }
+
+  /** Shows `text` in `el`, with the typed words in bold. */
+  function highlight(el, text, words) {
+    // Folded one character at a time, so the positions stay those of `text`.
+    const chars = [...text], folded = chars.map(fold);
+    const bold = new Array(chars.length).fill(false);
+    for (const word of words) {
+      for (let i = 0; i < chars.length; i++) {
+        let got = "", end = i;
+        while (end < chars.length && got.length < word.length) got += folded[end++];
+        if (folded[i] && got.startsWith(word)) bold.fill(true, i, end);
+      }
+    }
+    for (let i = 0; i < chars.length;) {
+      let end = i;
+      while (end < chars.length && bold[end] === bold[i]) end++;
+      const part = document.createElement(bold[i] ? "mark" : "span");
+      part.textContent = chars.slice(i, end).join("");
+      el.append(part);
+      i = end;
+    }
+  }
+
+  function addRow(kind, input) {
+    const el = document.createElement("div");
+    el.className = `row ${kind}`;
+    el.setAttribute("role", "option");
+    el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[kind]}</svg>`;
+    // On press, not on click: the list closes once the address bar has lost the focus.
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button > 1) return;
+      e.preventDefault();
+      send({ cmd: "suggestopen", input, newtab: e.button === 1 || e.ctrlKey });
+    });
+    list.append(el);
+    return el;
+  }
+  function addText(row, className) {
+    const span = document.createElement("span");
+    span.className = className;
+    row.append(span);
+    return span;
+  }
+
+  // Called from Rust. The first row is what Enter does with the text as typed.
+  window.renderSuggestions = ({ input, action, engine, items }) => {
+    list.replaceChildren();
+    const typed = addRow(action, input);
+    addText(typed, "title").textContent = input.trim();
+    addText(typed, "note").textContent = action === "search" ? `Rechercher avec ${engine}` : "Ouvrir cette adresse";
+    const words = fold(shortAddress(input.trim())).split(/\s+/).filter(Boolean);
+    for (const { kind, url, title } of items) {
+      const row = addRow(kind, url);
+      const address = shortAddress(url);
+      row.title = title ? `${title}\n${url}` : url;
+      highlight(addText(row, "title"), title && title !== url ? title : address, words);
+      if (title && title !== url) highlight(addText(row, "address"), address, words);
+    }
+    window.selectSuggestion(0);
+  };
+  window.selectSuggestion = (index) => {
+    [...list.children].forEach((el, i) => {
+      el.classList.toggle("selected", i === index);
+      el.setAttribute("aria-selected", i === index);
+    });
+  };
+  document.addEventListener("contextmenu", (e) => e.preventDefault());
+  send({ cmd: "suggestready" });
+</script>
+</body>
+</html>

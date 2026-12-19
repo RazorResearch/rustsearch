@@ -19,12 +19,14 @@ mod chrome;
 mod default_browser;
 mod discord;
 mod downloads;
+mod instance;
 mod library;
 mod navigation;
 mod permissions;
 mod profile;
 mod search;
 mod shields;
+mod suggest;
 mod system;
 mod tabs;
 mod updater;
@@ -74,6 +76,14 @@ const PROMPT_DELAY: Duration = Duration::from_secs(2);
 const PERMISSION_HTML: &str = include_str!("ui/permission.html");
 const PERMISSION_WIDTH: f64 = 380.0;
 const PERMISSION_HEIGHT: f64 = 172.0;
+const SUGGESTIONS_HTML: &str = include_str!("ui/suggestions.html");
+/// The list is as wide as the address bar, but not narrower than this.
+const SUGGESTIONS_MIN_WIDTH: f64 = 360.0;
+const SUGGESTION_ROW: f64 = 36.0;
+/// Padding and borders above and below the rows.
+const SUGGESTIONS_FRAME: f64 = 14.0;
+/// Rows of the list: what was typed, then the pages found.
+const SUGGESTIONS_MAX_ROWS: usize = 8;
 
 /// Injected in every page:
 /// - asks for the page's cosmetic filters (CSS hiding ad slots), as early as possible, then
@@ -167,6 +177,24 @@ enum Command {
     Stop,
     Home,
     NewTab,
+    /// The user typed `input` in the address bar, which starts at `x` in the toolbar.
+    Suggest {
+        input: String,
+        x: f64,
+        width: f64,
+    },
+    /// The arrow keys moved to this row of the suggestions.
+    SuggestSelect {
+        index: usize,
+    },
+    SuggestClose,
+    /// The suggestion list has loaded and waits for its content.
+    SuggestReady,
+    /// A row of the suggestions was clicked.
+    SuggestOpen {
+        input: String,
+        newtab: bool,
+    },
     /// Closes the given tab, or the active one.
     CloseTab {
         id: Option<TabId>,
@@ -310,6 +338,14 @@ struct Panel {
     webview: WebView,
 }
 
+/// The address bar suggestions. Kept, hidden, between two uses so it follows the typing.
+struct SuggestionList {
+    webview: WebView,
+    visible: bool,
+    /// What the list shows, as JSON, for when its page has loaded.
+    content: String,
+}
+
 /// Events delivered to the event loop from webview callbacks.
 #[derive(Debug)]
 enum UserEvent {
@@ -325,6 +361,8 @@ enum UserEvent {
     },
     /// A page asked to open a link in a new window (`target="_blank"`, `window.open`).
     OpenInNewTab(String),
+    /// rustsearch was started again with this page while already running.
+    Launched(String),
     /// A page asks for a permission (camera, location…); WebView2 holds it until answered.
     #[cfg_attr(not(windows), allow(dead_code))]
     Permission(permissions::Request),
@@ -378,6 +416,7 @@ struct Browser {
     proxy: EventLoopProxy<UserEvent>,
     shields: Rc<RefCell<Shields>>,
     panel: Option<Panel>,
+    suggestions: Option<SuggestionList>,
     /// History and bookmarks.
     library: library::Library,
     downloads: downloads::Downloads,
@@ -406,6 +445,28 @@ struct Browser {
 }
 
 fn main() -> Result<()> {
+    let search = search::Search::load();
+    // `rustsearch <url, file or search>` opens that page instead of the home page; this is
+    // also how links and HTML files reach rustsearch when it is the default browser.
+    // Several words (`rustsearch rust web browser`) are one search.
+    let args: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|arg| arg != instance::RESTARTED_ARG)
+        .collect();
+    let start = if args.is_empty() {
+        search.home_url()
+    } else if let Some(page) = whats_new::load_url(&args.join(" ")) {
+        page.to_owned()
+    } else {
+        navigation::resolve_launch_arg(&args.join(" "), &search).into()
+    };
+    // If rustsearch is already open, the page goes to a new tab of its window.
+    let restarted = std::env::args().any(|arg| arg == instance::RESTARTED_ARG);
+    let listener = match instance::claim(&start, restarted) {
+        instance::Claim::First(listener) => listener,
+        instance::Claim::HandedOver => return Ok(()),
+    };
+
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let builder = WindowBuilder::new()
         .with_title("rustsearch")
@@ -443,9 +504,10 @@ fn main() -> Result<()> {
         proxy,
         shields: Rc::new(RefCell::new(Shields::load())),
         panel: None,
+        suggestions: None,
         library: library::Library::load(),
         downloads: downloads::Downloads::load(),
-        search: search::Search::load(),
+        search,
         panel_closed_at: None,
         library_view: LibraryView::Bookmarks,
         update_ready: None,
@@ -456,18 +518,13 @@ fn main() -> Result<()> {
         permission_requests: Vec::new(),
         permission_prompt: None,
     };
-    // `rustsearch <url, file or search>` opens that page instead of the home page; this is
-    // also how links and HTML files reach rustsearch when it is the default browser.
-    // Several words (`rustsearch rust web browser`) are one search.
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let start = if args.is_empty() {
-        browser.search.home_url()
-    } else if let Some(page) = whats_new::load_url(&args.join(" ")) {
-        page.to_owned()
-    } else {
-        navigation::resolve_launch_arg(&args.join(" "), &browser.search).into()
-    };
     browser.open_tab(&start)?;
+    if let Some(listener) = listener {
+        let launch_proxy = browser.proxy.clone();
+        listener.listen(move |url| {
+            let _ = launch_proxy.send_event(UserEvent::Launched(url));
+        });
+    }
     #[cfg(windows)]
     if let Some(tab) = browser.tabs.active() {
         log_err(shields::webview2::set_strict_tracking_prevention(&tab.view));
@@ -509,6 +566,7 @@ fn main() -> Result<()> {
             WindowEvent::CloseRequested => *control_flow = ControlFlow::Exit,
             WindowEvent::Resized(_) => {
                 browser.close_panel();
+                browser.hide_suggestions();
                 browser.relayout();
             }
             // The window only gets the mouse in the resize border, outside the webviews.
@@ -616,6 +674,13 @@ impl Browser {
                 }
             }
             UserEvent::OpenInNewTab(url) => log_err(self.open_tab(&url)),
+            UserEvent::Launched(url) => {
+                self.close_panel();
+                // Window first: a page cannot take the focus in a minimized window.
+                self.window.set_minimized(false);
+                self.window.set_focus();
+                log_err(self.open_tab(&url));
+            }
             UserEvent::Permission(request) => self.add_permission_request(request),
             UserEvent::ExternalApp { tab, uri, origin } => {
                 if permissions::may_launch(&uri) {
@@ -686,6 +751,36 @@ impl Browser {
                 self.show_active();
             }
             Command::FocusAddress => self.focus_address(),
+            // These do not change the toolbar: no need to render it on every key typed.
+            Command::Suggest { input, x, width } => {
+                log_err(self.suggest(&input, x, width));
+                return Flow::Continue;
+            }
+            Command::SuggestReady => {
+                self.push_suggestions();
+                return Flow::Continue;
+            }
+            Command::SuggestSelect { index } => {
+                if let Some(list) = &self.suggestions {
+                    let js = format!("window.selectSuggestion({index})");
+                    log_err(list.webview.evaluate_script(&js));
+                }
+                return Flow::Continue;
+            }
+            Command::SuggestClose => {
+                self.hide_suggestions();
+                return Flow::Continue;
+            }
+            Command::SuggestOpen { input, newtab } => {
+                self.hide_suggestions();
+                let url = address_url(&input, &self.search);
+                if newtab {
+                    log_err(self.open_tab(&url));
+                } else if let Some(tab) = self.tabs.active() {
+                    log_err(tab.view.load_url(&url));
+                    log_err(tab.view.focus());
+                }
+            }
             Command::Shields { x } => self.toggle_panel(PanelKind::Shields, x),
             Command::Library { x: Some(x), view } => {
                 self.library_view = view;
@@ -808,9 +903,11 @@ impl Browser {
             }
             Command::RestartToUpdate => {
                 // The executable on disk is already the new version.
-                match std::env::current_exe()
-                    .and_then(|exe| std::process::Command::new(exe).spawn())
-                {
+                match std::env::current_exe().and_then(|exe| {
+                    std::process::Command::new(exe)
+                        .arg(instance::RESTARTED_ARG)
+                        .spawn()
+                }) {
                     Ok(_) => return Flow::Exit,
                     Err(err) => eprintln!("rustsearch: could not restart: {err}"),
                 }
@@ -841,9 +938,13 @@ impl Browser {
             self.fingerprint_scripts.insert(id, script);
         }
         self.tabs.add(webview, url);
+        // A new webview is drawn above the older ones, the suggestions included: the list
+        // is made again the next time the user types.
+        self.hide_suggestions();
+        self.suggestions = None;
         self.show_active();
         self.render();
-        // A new webview is drawn above the older ones: bring the prompt back on top.
+        // The prompt is brought back on top.
         if self.default_prompt.take().is_some() {
             log_err(self.open_default_prompt());
         }
@@ -873,6 +974,7 @@ impl Browser {
         let proxy = self.proxy.clone();
         let prompt = webview_builder(&mut self.context)
             .with_html(DEFAULT_BROWSER_HTML)
+            .with_focused(false) // the user may be typing
             .with_bounds(default_prompt_bounds(&self.window))
             .with_background_color(CHROME)
             .with_drag_drop_handler(drop_opens_tabs(self.proxy.clone()))
@@ -886,8 +988,102 @@ impl Browser {
         Ok(())
     }
 
+    /// Shows the pages matching `input` below the address bar, or hides the list when there
+    /// are none. `x` and `width` are those of the address bar.
+    fn suggest(&mut self, input: &str, x: f64, width: f64) -> Result<()> {
+        let (_, content) = layout(&self.window);
+        let (dpi::Position::Logical(origin), dpi::Size::Logical(size)) =
+            (content.position, content.size)
+        else {
+            unreachable!("layout() returns logical bounds");
+        };
+        // As many rows as a small window can hold.
+        let room = ((size.height - 8.0 - SUGGESTIONS_FRAME) / SUGGESTION_ROW).max(0.0) as usize;
+        let limit = room.min(SUGGESTIONS_MAX_ROWS).saturating_sub(1);
+        let items = suggest::find(&self.library, input, limit, library::now());
+        if items.is_empty() {
+            self.hide_suggestions();
+            log_err(self.toolbar.evaluate_script("window.setSuggestions(null)"));
+            return Ok(());
+        }
+
+        let width = width
+            .max(SUGGESTIONS_MIN_WIDTH)
+            .min((size.width - 16.0).max(0.0));
+        let left = x.min(size.width - 8.0 - width).max(0.0);
+        let height = (items.len() + 1) as f64 * SUGGESTION_ROW + SUGGESTIONS_FRAME;
+        let bounds = Rect {
+            position: dpi::LogicalPosition::new(origin.x + left, origin.y - 2.0).into(),
+            size: dpi::LogicalSize::new(width, height).into(),
+        };
+        let is_address = navigation::is_address(input) || whats_new::load_url(input).is_some();
+        let content = serde_json::json!({
+            "input": input,
+            "action": if is_address { "open" } else { "search" },
+            "engine": self.search.name(),
+            "items": items,
+        })
+        .to_string();
+
+        // The toolbar has the keyboard: it needs the list for the arrow keys.
+        let js = format!("window.setSuggestions({content})");
+        log_err(self.toolbar.evaluate_script(&js));
+        if let Some(list) = &mut self.suggestions {
+            list.content = content;
+            list.webview.set_bounds(bounds)?;
+            if !list.visible {
+                list.webview.set_visible(true)?;
+                list.visible = true;
+            }
+            self.push_suggestions();
+            return Ok(());
+        }
+        let proxy = self.proxy.clone();
+        let webview = webview_builder(&mut self.context)
+            .with_html(SUGGESTIONS_HTML)
+            .with_bounds(bounds)
+            .with_focused(false)
+            .with_background_color(CHROME)
+            .with_drag_drop_handler(drop_opens_tabs(self.proxy.clone()))
+            .with_ipc_handler(move |request| {
+                if let Ok(cmd) = serde_json::from_str::<Command>(request.body()) {
+                    let _ = proxy.send_event(UserEvent::Command(cmd));
+                }
+            })
+            .build_as_child(&self.window)?;
+        self.suggestions = Some(SuggestionList {
+            webview,
+            visible: true,
+            content,
+        });
+        Ok(())
+    }
+
+    /// Sends the pages found to the list. Does nothing until the list's page has loaded.
+    fn push_suggestions(&self) {
+        if let Some(list) = &self.suggestions {
+            let js = format!(
+                "window.renderSuggestions && window.renderSuggestions({})",
+                list.content
+            );
+            log_err(list.webview.evaluate_script(&js));
+        }
+    }
+
+    /// Hides the list. The toolbar is told, so the arrow keys no longer move in it.
+    fn hide_suggestions(&mut self) {
+        if let Some(list) = &mut self.suggestions
+            && list.visible
+        {
+            list.visible = false;
+            log_err(list.webview.set_visible(false));
+            log_err(self.toolbar.evaluate_script("window.setSuggestions(null)"));
+        }
+    }
+
     /// Shows the active tab's webview and hides the others.
     fn show_active(&mut self) {
+        self.hide_suggestions();
         let active = self.tabs.active_id();
         for tab in self.tabs.iter() {
             log_err(tab.view.set_visible(Some(tab.id) == active));
@@ -920,6 +1116,7 @@ impl Browser {
         let proxy = self.proxy.clone();
         let prompt = webview_builder(&mut self.context)
             .with_html(PERMISSION_HTML)
+            .with_focused(false)
             .with_bounds(permission_prompt_bounds(&self.window))
             .with_background_color(CHROME)
             .with_drag_drop_handler(drop_opens_tabs(self.proxy.clone()))
@@ -1003,6 +1200,7 @@ impl Browser {
         });
         let was_open = self.panel.as_ref().is_some_and(|panel| panel.kind == kind);
         self.close_panel();
+        self.hide_suggestions();
         if !was_open && !just_closed {
             log_err(self.open_panel(kind, x));
         }
@@ -1188,17 +1386,19 @@ impl Browser {
     }
 }
 
+/// The address to load for what was typed in the address bar.
+fn address_url(input: &str, search: &search::Search) -> String {
+    if let Some(page) = whats_new::load_url(input) {
+        return page.to_owned();
+    }
+    let url = navigation::resolve_input(input, search);
+    shields::privacy::strip_tracking_params(url.as_str()).unwrap_or_else(|| url.into())
+}
+
 /// Navigation commands that apply to the active tab.
 fn navigate(content: &WebView, cmd: Command, search: &search::Search) -> wry::Result<()> {
     match cmd {
-        Command::Navigate { input } => {
-            if let Some(page) = whats_new::load_url(&input) {
-                return content.load_url(page);
-            }
-            let url = navigation::resolve_input(&input, search);
-            let clean = shields::privacy::strip_tracking_params(url.as_str());
-            content.load_url(clean.as_deref().unwrap_or(url.as_str()))
-        }
+        Command::Navigate { input } => content.load_url(&address_url(&input, search)),
         Command::Home => content.load_url(&search.home_url()),
         Command::Back => content.evaluate_script("history.back()"),
         Command::Forward => content.evaluate_script("history.forward()"),

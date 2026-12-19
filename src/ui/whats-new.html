@@ -39,7 +39,8 @@
   }
   .kicker svg { width: 22px; height: 22px; color: var(--accent); stroke-width: 2.6; }
   .number {
-    margin: 2vh 0 0 -1.2vw; white-space: nowrap; line-height: .78;
+    /* The texture only fills the box: the padding makes room for the top of the digits. */
+    margin: calc(2vh - .08em) 0 0 -1.2vw; padding-top: .1em; white-space: nowrap; line-height: .78;
     font-family: var(--stamp); font-weight: 700; font-stretch: 75%;
     font-variation-settings: "wdth" 75, "wght" 700;
     font-size: clamp(120px, 40vw, 720px); letter-spacing: -.035em;
@@ -96,66 +97,57 @@
   }
   .field span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .field svg { width: 34px; height: 34px; flex: none; stroke-width: 2; }
-  .big-icon { width: 96px; height: 96px; flex: none; position: relative; display: grid; place-items: center; }
-  .big-icon svg { width: 62px; height: 62px; stroke-width: 1.6; }
 
-  /* Shields */
-  .shield { color: var(--accent); }
-  .badge {
-    position: absolute; right: 4px; bottom: 6px; min-width: 44px; height: 40px; padding: 0 10px; border-radius: 20px;
-    background: var(--accent); color: #fff; font: 700 24px/40px var(--stamp); text-align: center;
+  /* Suggestions: the list hanging from the address bar */
+  .field.typing { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); color: var(--text); }
+  .caret { width: 3px; height: 38px; margin-left: -16px; flex: none; background: var(--text); animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .suggestions { margin: 10px 40px 0; padding: 14px; border-radius: 20px; }
+  .suggestion {
+    position: relative; display: flex; align-items: center; gap: 22px; height: 78px; padding: 0 22px;
+    border-radius: 14px; font-size: 25px; white-space: nowrap;
   }
-  .panel { margin-top: 22px; width: 620px; padding: 30px 34px; border-radius: 24px; }
-  .panel-row { display: flex; align-items: center; gap: 20px; }
-  .panel-row .site { flex: 1; font-size: 26px; font-weight: 600; }
-  .panel-row .site small { display: block; font-size: 19px; font-weight: 400; color: var(--muted); }
-  .switch { width: 84px; height: 46px; border-radius: 23px; background: var(--accent); position: relative; flex: none; }
-  .switch::after { content: ""; position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; border-radius: 50%; background: #fff; }
-  .count { margin-top: 22px; display: flex; align-items: baseline; gap: 16px; padding: 18px 22px; border-radius: 16px; background: var(--steel); }
-  .count b { font: 700 64px/1 var(--stamp); color: var(--accent); }
-  .count span { font-size: 21px; color: var(--muted); }
+  .suggestion.on { background: rgb(255 255 255 / .13); }
+  .suggestion.on::before {
+    content: ""; position: absolute; left: 0; top: 20px; bottom: 20px; width: 6px; border-radius: 3px; background: var(--accent);
+  }
+  .suggestion svg { width: 32px; height: 32px; flex: none; stroke-width: 1.8; color: var(--muted); }
+  .suggestion.star svg { color: var(--accent); fill: var(--accent); }
+  .suggestion .title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .suggestion small { flex: none; font-size: 19px; color: var(--muted); }
 
-  /* Fingerprint: what a site reads */
-  .readout { width: 680px; padding: 36px 40px; border-radius: 24px; font-size: 24px; }
-  .readout h3 { margin: 0 0 22px; font: 600 16px var(--stamp); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
-  .readout .row { display: grid; grid-template-columns: 220px 1fr; gap: 20px; padding: 16px 0; border-top: 1px solid var(--line); }
-  .readout .key { color: var(--muted); }
-  .readout .real { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--accent); text-decoration-thickness: 3px; }
-  .readout .seen { display: block; color: var(--text); font-weight: 600; }
-  .readout .hash { font-family: Consolas, "Cascadia Mono", monospace; letter-spacing: .02em; }
+  /* PDF: a sheet of paper in a tab */
+  .window { border-radius: 24px; overflow: hidden; }
+  .tabs { display: flex; align-items: flex-end; height: 78px; padding: 0 24px; background: var(--steel); }
+  .tab {
+    display: flex; align-items: center; gap: 16px; height: 64px; padding: 0 26px; border-radius: 16px 16px 0 0;
+    background: var(--bar); font-size: 24px;
+  }
+  .tab svg { width: 30px; height: 30px; stroke-width: 1.8; color: var(--accent); }
+  .reader { display: flex; align-items: center; gap: 26px; height: 70px; padding: 0 30px; font-size: 21px; color: var(--muted); }
+  .reader svg { width: 30px; height: 30px; stroke-width: 1.8; }
+  .reader .page { margin-right: auto; font-variant-numeric: tabular-nums; }
+  .desk { height: 420px; padding: 40px 0 0; background: #232325; overflow: hidden; }
+  .sheet { width: 500px; height: 700px; margin: 0 auto; padding: 48px 52px; background: #f4f1ec; color: #2b2b2d; box-shadow: 0 12px 40px rgb(0 0 0 / .5); }
+  .sheet h3 { margin: 0 0 8px; font: 700 34px/1.1 var(--stamp); }
+  .sheet p { margin: 0 0 26px; font-size: 18px; color: #6a645e; }
+  .sheet table { width: 100%; border-collapse: collapse; font-size: 19px; }
+  .sheet td { padding: 12px 0; border-top: 1px solid #cfc8bf; }
+  .sheet td + td { text-align: right; font-variant-numeric: tabular-nums; }
+  .sheet tr:last-child td { border-top: 2px solid #2b2b2d; font-weight: 700; }
 
-  /* Bookmarks */
-  .star { color: var(--accent); }
-  .star svg { fill: var(--accent); }
-  .history { margin-top: 22px; width: 640px; padding: 26px 30px; border-radius: 24px; }
-  .history h3 { margin: 0 0 8px 6px; font: 600 17px var(--stamp); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-  .history .row { display: flex; align-items: center; gap: 20px; padding: 14px 8px; font-size: 22px; }
-  .history .row + .row { border-top: 1px solid var(--line); }
-  .dot { width: 28px; height: 28px; border-radius: 8px; flex: none; display: grid; place-items: center; color: #fff; font: 700 16px var(--stamp); }
-  .history .title { flex: 1; min-width: 0; }
-  .history .title small { display: block; font-size: 17px; color: var(--muted); }
-  .history time { color: var(--muted); font-size: 19px; font-variant-numeric: tabular-nums; }
-
-  /* Downloads */
-  .ring-wrap { display: flex; align-items: center; gap: 44px; padding: 40px 44px; width: 760px; border-radius: 28px; }
-  .ring { width: 190px; height: 190px; flex: none; position: relative; }
-  .ring svg.track { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .ring circle { stroke-width: 9; }
-  .ring .fill { stroke: var(--accent); transform: rotate(-90deg); transform-origin: center; stroke-dasharray: 534; stroke-dashoffset: 534; transition: stroke-dashoffset 2.2s cubic-bezier(.3, .6, .2, 1) .3s; }
-  .feature.seen .ring .fill { stroke-dashoffset: 203; }
-  .ring .arrow { position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent); }
-  .ring .arrow svg { width: 70px; height: 70px; stroke-width: 2.2; }
-  .file-name { font-size: 28px; font-weight: 600; }
-  .file-meta { margin-top: 6px; font-size: 22px; color: var(--muted); }
-  .bar { margin-top: 18px; height: 12px; border-radius: 6px; background: var(--field); overflow: hidden; }
-  .bar span { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--accent); transition: width 2.2s cubic-bezier(.3, .6, .2, 1) .3s; }
-  .feature.seen .bar span { width: 62%; }
-
-  /* Search engine */
-  .engines { margin-top: 22px; display: flex; gap: 16px; flex-wrap: wrap; width: 720px; }
-  .engine { display: flex; align-items: center; gap: 14px; padding: 16px 22px 16px 16px; border-radius: 18px; font-size: 22px; font-weight: 600; }
-  .engine .dot { width: 38px; height: 38px; border-radius: 11px; font-size: 21px; }
-  .engine.on { outline: 3px solid var(--accent); outline-offset: -3px; }
+  /* The permission prompt */
+  .ask { padding: 36px 38px 32px; border-radius: 24px; }
+  .ask-head { display: flex; gap: 26px; align-items: flex-start; }
+  .ask-icon { width: 80px; height: 80px; flex: none; border-radius: 20px; display: grid; place-items: center; background: #1f1b18; color: var(--accent); }
+  .ask-icon svg { width: 44px; height: 44px; stroke-width: 2; }
+  .ask-site { font-size: 24px; color: var(--muted); }
+  .ask-site b { color: var(--text); font-weight: 600; }
+  .ask-what { margin-top: 4px; font-size: 33px; font-weight: 600; line-height: 1.25; }
+  .ask-note { margin: 24px 0 28px; font-size: 22px; line-height: 1.45; color: var(--muted); }
+  .ask-buttons { display: flex; justify-content: flex-end; gap: 16px; }
+  .ask-buttons span { padding: 13px 34px; border-radius: 16px; border: 2px solid var(--line); font-size: 24px; font-weight: 600; }
+  .ask-buttons span:last-child { border-color: var(--accent); background: var(--accent); color: #fff; }
 
   /* ---- And also, then the end ---- */
   .also { padding: 10vh 7vw 6vh; max-width: calc(560px + 14vw); }
@@ -168,8 +160,8 @@
     .feature { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 5vh; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .part, .ring .fill, .bar span { transition: none; }
-    .scroll svg { animation: none; }
+    .part { transition: none; }
+    .scroll svg, .caret { animation: none; }
   }
 </style>
 </head>
@@ -183,9 +175,9 @@
   </div>
   <div class="number" id="number" aria-label="Version {{VERSION}}">{{SHORT_VERSION}}</div>
   <p class="lead">
-    Le petit bouclier à droite de la barre d'adresse <b>arrête maintenant les pubs et les pisteurs</b>
-    avant qu'ils ne se chargent. Le reste de cette version sert à retrouver ce que vous avez vu,
-    téléchargé ou mis de côté.
+    La barre d'adresse <b>retrouve vos pages dès les premières lettres</b>, dans vos favoris et
+    votre historique. Les PDF s'ouvrent à côté de vos autres onglets, et les sites qui veulent
+    votre caméra ou votre position passent par rustsearch.
   </p>
   <div class="scroll">
     <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg>
@@ -195,149 +187,102 @@
 
 <section class="feature">
   <div class="copy">
-    <div class="label">Boucliers</div>
-    <h2>Les pubs ne se chargent plus</h2>
-    <p>Chaque requête d'une page passe par EasyList et EasyPrivacy, les listes qu'utilise aussi
-      uBlock Origin. Ce qui correspond est arrêté <strong>avant de quitter votre ordinateur</strong>.</p>
-    <p>Le chiffre sur le bouclier compte ce qui a été bloqué sur la page ouverte.</p>
-    <p class="where">Un clic sur le bouclier ouvre le panneau. Si un site s'affiche mal, un
-      interrupteur coupe les boucliers pour lui seul. Disponible sous Windows.</p>
+    <div class="label">Barre d'adresse</div>
+    <h2>Quelques lettres, et la page revient</h2>
+    <p>Tapez un bout de l'adresse ou du titre. Les pages que vous ouvrez souvent remontent en
+      premier, vos favoris portent une étoile. Pas besoin des accents : « creme » trouve
+      « Crème brûlée ».</p>
+    <p>La liste vient d'un fichier de votre ordinateur. <strong>Ce que vous tapez n'est envoyé
+      nulle part</strong> avant la touche Entrée, pas même à votre moteur de recherche.</p>
+    <p class="where"><kbd>↓</kbd> et <kbd>↑</kbd> choisissent une page, <kbd>Entrée</kbd> l'ouvre,
+      <kbd>Échap</kbd> ferme la liste. Un clic avec la molette l'ouvre dans un nouvel onglet.</p>
   </div>
   <div class="part">
     <div class="chrome pill">
-      <div class="field">
-        <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-        https://www.lemonde.fr/
-      </div>
-      <div class="big-icon shield">
-        <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.9 7 9.5 4.1-1.6 7-5.2 7-9.5V6z"/></svg>
-        <span class="badge">26</span>
-      </div>
+      <div class="field typing"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span>creme</span><i class="caret"></i></div>
     </div>
-    <div class="chrome panel">
-      <div class="panel-row">
-        <div class="site">lemonde.fr<small>Boucliers activés pour ce site</small></div>
-        <div class="switch"></div>
-      </div>
-      <div class="count"><b>26</b><span>pubs et traqueurs bloqués</span></div>
+    <div class="chrome suggestions">
+      <div class="suggestion"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="title">creme</span><small>Rechercher avec DuckDuckGo</small></div>
+      <div class="suggestion star on"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span class="title"><b>Crème</b> brûlée</span><small>marmiton.org</small></div>
+      <div class="suggestion"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="title"><b>Crème</b> solaire : laquelle choisir ?</span><small>quechoisir.org</small></div>
     </div>
   </div>
 </section>
 
 <section class="feature">
   <div class="copy">
-    <div class="label">Empreinte numérique</div>
-    <h2>Les sites voient une machine un peu différente</h2>
-    <p>Pour vous reconnaître sans cookie, certains scripts dessinent une image invisible et
-      relisent ses pixels, ou demandent le nom de votre carte graphique.</p>
-    <p>rustsearch glisse dans ces réponses un bruit que personne ne voit. <strong>Chaque site
-      reçoit ses propres valeurs</strong>, et elles changent à chaque démarrage : deux sites ne
-      peuvent plus comparer leurs notes.</p>
-    <p class="where">Toujours actif, sur tous les systèmes. Il suit l'interrupteur des boucliers.</p>
+    <div class="label">PDF</div>
+    <h2>Une facture s'ouvre comme une page web</h2>
+    <p>Un lien vers un PDF l'affiche dans un onglet, où vous pouvez zoomer, chercher un mot,
+      imprimer ou l'enregistrer.</p>
+    <p>Pour un fichier déjà sur l'ordinateur, déposez-le sur la fenêtre, ou collez son chemin
+      dans la barre d'adresse. Dans les téléchargements, un clic suffit.</p>
+    <p class="where">Sous Windows et macOS. Dans l'explorateur de Windows, rustsearch apparaît
+      aussi sous « Ouvrir avec ».</p>
   </div>
   <div class="part">
-    <div class="chrome readout">
-      <h3>Ce que lit un script de pistage</h3>
-      <div class="row"><span class="key">Carte graphique</span>
-        <span><span class="real">le vrai modèle</span><span class="seen">ANGLE (Generic GPU)</span></span></div>
-      <div class="row"><span class="key">Processeur</span>
-        <span><span class="real">12 cœurs</span><span class="seen">5 cœurs</span></span></div>
-      <div class="row"><span class="key">Dessin canvas</span>
-        <span><span class="real">la vraie valeur</span><span class="seen hash" id="hash">········</span></span></div>
-    </div>
-  </div>
-</section>
-
-<section class="feature">
-  <div class="copy">
-    <div class="label">Favoris et historique</div>
-    <h2>Une étoile dans la barre d'adresse</h2>
-    <p>Elle met la page dans vos favoris. Le bouton juste à droite du bouclier ouvre vos favoris
-      et votre historique, rangé par jour, avec une recherche.</p>
-    <p>Tout reste dans un fichier sur votre ordinateur.</p>
-    <p class="where"><kbd>Ctrl</kbd>+<kbd>D</kbd> ajoute la page, <kbd>Ctrl</kbd>+<kbd>H</kbd>
-      ouvre l'historique.</p>
-  </div>
-  <div class="part">
-    <div class="chrome pill">
-      <div class="field">
-        <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-        https://doc.rust-lang.org/book/
-        <span class="big-icon star" style="margin-left:auto;width:60px;height:60px">
-          <svg viewBox="0 0 24 24" style="width:40px;height:40px"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
-        </span>
-      </div>
-    </div>
-    <div class="chrome history">
-      <h3>Aujourd'hui</h3>
-      <div class="row"><span class="dot" style="background:#de5833">D</span>
-        <span class="title">rust wry webview<small>duckduckgo.com</small></span><time>14:02</time></div>
-      <div class="row"><span class="dot" style="background:#b7410e">R</span>
-        <span class="title">The Rust Programming Language<small>doc.rust-lang.org</small></span><time>13:47</time></div>
-    </div>
-  </div>
-</section>
-
-<section class="feature">
-  <div class="copy">
-    <div class="label">Téléchargements</div>
-    <h2>Un anneau autour de la flèche</h2>
-    <p>Il se remplit pendant qu'un fichier arrive. Le panneau s'ouvre tout seul au départ et
-      montre ce qui reste à recevoir.</p>
-    <p>Une fois le fichier là, un clic l'ouvre ; à côté, un bouton montre le dossier où il
-      se trouve.</p>
-    <p class="where"><kbd>Ctrl</kbd>+<kbd>J</kbd> rouvre la liste. Les fichiers vont dans
-      votre dossier Téléchargements.</p>
-  </div>
-  <div class="part">
-    <div class="chrome ring-wrap">
-      <div class="ring">
-        <svg class="track" viewBox="0 0 190 190"><circle cx="95" cy="95" r="85" stroke="rgb(255 255 255 / .1)"/><circle class="fill" cx="95" cy="95" r="85"/></svg>
-        <div class="arrow"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg></div>
-      </div>
-      <div style="flex:1">
-        <div class="file-name">debian-13-netinst.iso</div>
-        <div class="file-meta">412 Mo sur 664 Mo</div>
-        <div class="bar"><span></span></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="feature">
-  <div class="copy">
-    <div class="label">Recherche</div>
-    <h2>DuckDuckGo n'est plus imposé</h2>
-    <p>La roue dentée, tout au bout de la barre, ouvre les paramètres. Un autre moteur peut y
-      prendre sa place, ou n'importe lequel dont vous collez l'adresse.</p>
-    <p>Sa page d'accueil devient aussi celle du navigateur.</p>
-    <p class="where">Le moteur choisi s'affiche dans la barre d'adresse vide.</p>
-  </div>
-  <div class="part">
-    <div class="chrome pill">
-      <div class="field">
+    <div class="chrome window">
+      <div class="tabs"><div class="tab"><svg viewBox="0 0 24 24"><path d="M14 3H7a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 7 21h10a1.5 1.5 0 0 0 1.5-1.5V7.5Z"/><path d="M14 3v4.5h4.5"/></svg>facture-decembre.pdf</div></div>
+      <div class="reader">
+        <span class="page">1 sur 2</span>
+        <svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-        Rechercher avec Qwant ou saisir une adresse
+        <svg viewBox="0 0 24 24"><path d="M7 8V4h10v4"/><path d="M7 17H4V8h16v9h-3"/><path d="M7 14h10v6H7z"/></svg>
+      </div>
+      <div class="desk">
+        <div class="sheet">
+          <h3>Facture</h3>
+          <p>Électricité, décembre</p>
+          <table>
+            <tr><td>Abonnement</td><td>12,60 €</td></tr>
+            <tr><td>Consommation</td><td>48,15 €</td></tr>
+            <tr><td>Taxes</td><td>9,05 €</td></tr>
+            <tr><td>Total</td><td>69,80 €</td></tr>
+          </table>
+        </div>
       </div>
     </div>
-    <div class="engines">
-      <div class="chrome engine"><span class="dot" style="background:#de5833">D</span>DuckDuckGo</div>
-      <div class="chrome engine"><span class="dot" style="background:#fb542b">B</span>Brave Search</div>
-      <div class="chrome engine"><span class="dot" style="background:#6573ff">S</span>Startpage</div>
-      <div class="chrome engine on"><span class="dot" style="background:#5c97ff">Q</span>Qwant</div>
-      <div class="chrome engine"><span class="dot" style="background:#3a9a5b">E</span>Ecosia</div>
-      <div class="chrome engine"><span class="dot" style="background:#4285f4">G</span>Google</div>
-      <div class="chrome engine"><span class="dot" style="background:#00809d">B</span>Bing</div>
+  </div>
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <div class="label">Autorisations</div>
+    <h2>La question arrive sous l'adresse du site</h2>
+    <p>Caméra, micro, position, notifications : la demande s'affiche dans une fenêtre de
+      rustsearch, avec le nom du site qui la fait. <strong>Votre réponse est retenue pour lui
+      seul.</strong></p>
+    <p>Gmail peut aussi demander à ouvrir les liens e-mail. Si vous acceptez, une adresse
+      cliquée sur n'importe quelle page ouvre un message dans un nouvel onglet.</p>
+    <p class="where">La croix refuse pour cette fois seulement. Les liens e-mail marchent sur
+      tous les systèmes, les autres demandes sous Windows.</p>
+  </div>
+  <div class="part">
+    <div class="chrome ask">
+      <div class="ask-head">
+        <div class="ask-icon"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="12" height="11" rx="2"/><path d="m15 10.5 5.5-3v9l-5.5-3"/></svg></div>
+        <div>
+          <div class="ask-site"><b>meet.jit.si</b> souhaite</div>
+          <div class="ask-what">Utiliser votre caméra</div>
+        </div>
+      </div>
+      <p class="ask-note">Votre choix est retenu pour ce site. Fermer cette fenêtre refuse pour
+        cette fois seulement.</p>
+      <div class="ask-buttons"><span>Bloquer</span><span>Autoriser</span></div>
     </div>
   </div>
 </section>
 
 <section class="also">
   <div class="label">Aussi dans cette version</div>
-  <p>Les onglets se déplacent à la souris, et <kbd>Ctrl</kbd>+<kbd>Tab</kbd> passe de l'un à l'autre.</p>
-  <p>rustsearch s'installe avec un vrai installeur, sans droits d'administrateur, et se met à jour
-    tout seul depuis GitHub. Au démarrage, il propose de devenir votre navigateur par défaut ;
-    une case permet de ne plus jamais le demander.</p>
+  <p>Un lien cliqué dans une autre application s'ouvre dans un onglet de la fenêtre déjà là, au
+    lieu d'en ouvrir une seconde.</p>
+  <p>Le bouton « Définir par défaut » mène bien aux paramètres de Windows. Il ouvrait le dossier
+    Documents.</p>
+  <p>Arrivés avec la 0.2.0 et toujours là : les boucliers contre les pubs et les pisteurs, les
+    favoris et l'historique (<kbd>Ctrl</kbd>+<kbd>H</kbd>), les téléchargements
+    (<kbd>Ctrl</kbd>+<kbd>J</kbd>) et le choix du moteur de recherche, dans les paramètres.</p>
 </section>
 
 <footer class="end">
@@ -486,21 +431,6 @@
     document.getElementById("number").style.setProperty("--rust-texture", `url(${c.toDataURL()})`);
   }
 
-  // A real canvas fingerprint, computed here the way tracking scripts do. In rustsearch this
-  // page gets the noise like any site, so this is the scrambled value a tracker would read.
-  function pageHash() {
-    const c = document.createElement("canvas");
-    c.width = 240; c.height = 60;
-    const g = c.getContext("2d");
-    g.textBaseline = "top"; g.font = "16px Arial"; g.fillStyle = "#f60"; g.fillRect(100, 1, 62, 20);
-    g.fillStyle = "#069"; g.fillText("rustsearch " + VERSION, 2, 15);
-    g.fillStyle = "rgba(102,204,0,.7)"; g.fillText("rustsearch " + VERSION, 4, 17);
-    const data = c.toDataURL();
-    let h = 0;
-    for (let i = 0; i < data.length; i++) h = (Math.imul(h, 31) + data.charCodeAt(i)) | 0;
-    document.getElementById("hash").textContent = (h >>> 0).toString(16).padStart(8, "0");
-  }
-
   // Each part keeps its drawn proportions and shrinks to fit its column, so nothing
   // leaves the window and no text is cut, whatever the window's size.
   const DESIGN = 760;
@@ -523,7 +453,6 @@
   new ResizeObserver(fitParts).observe(document.body);
 
   numberTexture();
-  pageHash();
   prepare();
   spread();
   let resizeTimer;

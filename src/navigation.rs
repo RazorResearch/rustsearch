@@ -38,6 +38,16 @@ pub fn resolve_input(input: &str, search: &Search) -> Url {
     search.search_url(input)
 }
 
+/// Whether `input` opens an address rather than a search, as far as its text tells. Unlike
+/// [`resolve_input`] this never looks at the disk, so it can run on every key typed: a half
+/// typed `\\server\share` must not contact that server.
+pub fn is_address(input: &str) -> bool {
+    let input = input.trim();
+    has_known_scheme(input)
+        || std::path::Path::new(input.trim_matches('"')).is_absolute()
+        || looks_like_host(input)
+}
+
 /// A `file://` URL for an absolute path to an existing file, quoted or not.
 fn local_file(input: &str) -> Option<Url> {
     let path = std::path::Path::new(input.trim_matches('"'));
@@ -117,6 +127,16 @@ mod tests {
         let url = resolve("rust web browser");
         assert_eq!(url.host_str(), Some("duckduckgo.com"));
         assert_eq!(url.query(), Some("q=rust+web+browser"));
+    }
+
+    #[test]
+    fn addresses_are_told_from_searches() {
+        for address in ["example.com", "localhost:8080", "https://a", "about:blank"] {
+            assert!(is_address(address), "{address}");
+        }
+        for search in ["", "rust", "rust web browser", "what is example.com"] {
+            assert!(!is_address(search), "{search}");
+        }
     }
 
     #[test]

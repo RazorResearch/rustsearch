@@ -58,6 +58,9 @@ it easy to read, hack on and extend.
   PDFs and can be set as the default PDF reader.
 - **Smart address bar**: type a URL (`example.com`, `localhost:8080`) or plain words to
   search with your search engine. A padlock shows whether the page uses HTTPS.
+- **Address bar suggestions**: as you type, pages from your bookmarks and history that match
+  the address or the title show below the bar. The list is computed on your computer;
+  nothing you type is sent anywhere before you press Enter.
 - **Choice of search engine**: DuckDuckGo (default), Brave Search, Startpage, Qwant, Ecosia,
   Google, Bing, or any engine from its address (`https://example.com/search?q=%s`), picked in
   the settings panel (gear button). Its home page is also the browser's home page.
@@ -137,6 +140,8 @@ uncovered around the webviews so the window can be resized from its edges.
 | [src/tabs.rs](src/tabs.rs) | Tab list and selection rules |
 | [src/chrome.rs](src/chrome.rs) | Edge resizing and the app icon (drawn in code) |
 | [src/navigation.rs](src/navigation.rs) | Turns address-bar input into a URL or a search |
+| [src/suggest.rs](src/suggest.rs) | Finds the bookmarks and history pages to suggest |
+| [src/ui/suggestions.html](src/ui/suggestions.html) | Suggestion list below the address bar |
 | [src/shields/](src/shields/) | Ad and tracker blocking, per-site settings, URL cleaning |
 | [src/shields/webview2.rs](src/shields/webview2.rs) | Windows request filtering through WebView2 |
 | [src/ui/shields.html](src/ui/shields.html) | Shields panel |
@@ -170,7 +175,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 - [x] Fingerprinting protection
 - [ ] Private tabs
 - [x] Persistent history and bookmarks
-- [ ] Address bar suggestions from history and bookmarks
+- [x] Address bar suggestions from history and bookmarks
 - [x] Tab and address-bar keyboard shortcuts
 - [x] Offer to become the default browser
 - [x] Configurable search engine

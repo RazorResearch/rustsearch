@@ -507,7 +507,8 @@
     const shown = url === "about:blank" ? "" : internalAddress(url);
     if (shown === currentUrl) return;
     currentUrl = shown;
-    if (document.activeElement !== address) {
+    // The bar stays the active element when the focus moves to a page: that is not typing.
+    if (document.activeElement !== address || !document.hasFocus()) {
       address.value = shown;
       showSiteIcon(iconForUrl(shown));
     }
@@ -515,15 +516,81 @@
 
   $("bar").addEventListener("submit", (e) => {
     e.preventDefault();
+    closeSuggestions();
     send({ cmd: "navigate", input: address.value });
     address.blur();
   });
-  address.addEventListener("focus", () => { address.select(); showSiteIcon("search"); });
+  address.addEventListener("focus", () => {
+    clearTimeout(suggestTimer);
+    address.select();
+    showSiteIcon("search");
+  });
   address.addEventListener("blur", () => {
+    // The focus may be going to the list, for a click: give the click time to arrive.
+    clearTimeout(suggestTimer);
+    suggestTimer = setTimeout(closeSuggestions, 150);
     address.value = currentUrl;
     showSiteIcon(currentUrl ? iconForUrl(currentUrl) : "search");
   });
-  window.focusAddress = () => { address.focus(); address.select(); };
+  window.focusAddress = () => { closeSuggestions(); address.focus(); address.select(); };
+
+  // ---- Suggestions ----
+  // The list is a view of its own (suggestions.html) below the toolbar; the keyboard stays here.
+
+  /** What the user typed, while the list follows it. */
+  let typed = null;
+  /** The pages in the list, and the selected row: 0 is the typed text, then the pages. */
+  let suggestions = [], selected = 0;
+  let suggestTimer = 0;
+  /** Arrow presses made before the list for the typed text arrived. */
+  let waiting = false, queuedSteps = 0;
+
+  address.addEventListener("input", () => {
+    if (!address.value.trim()) { closeSuggestions(); return; }
+    typed = address.value;
+    suggestions = []; selected = 0;
+    waiting = true; queuedSteps = 0;
+    const { left, width } = $("bar").getBoundingClientRect();
+    send({ cmd: "suggest", input: typed, x: left, width });
+  });
+
+  // Called from Rust with the list for `input`, or null once the list is hidden.
+  window.setSuggestions = (list) => {
+    if (!list) { suggestions = []; waiting = false; return; }
+    if (list.input !== typed) return; // the user has typed more since
+    suggestions = list.items; selected = 0;
+    waiting = false;
+    if (queuedSteps) moveSuggestion(queuedSteps);
+  };
+
+  function closeSuggestions() {
+    clearTimeout(suggestTimer);
+    if (typed === null) return;
+    typed = null; suggestions = []; waiting = false;
+    send({ cmd: "suggestclose" });
+  }
+
+  function moveSuggestion(step) {
+    const rows = suggestions.length + 1;
+    selected = (((selected + step) % rows) + rows) % rows;
+    address.value = selected ? suggestions[selected - 1].url : typed;
+    address.setSelectionRange(address.value.length, address.value.length);
+    send({ cmd: "suggestselect", index: selected });
+  }
+
+  address.addEventListener("keydown", (e) => {
+    if (e.isComposing || !(suggestions.length || waiting)) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      if (waiting) queuedSteps += step; else moveSuggestion(step);
+    } else if (e.key === "Escape") {
+      // First the list, then, on a second press, the address bar.
+      e.stopPropagation();
+      address.value = typed;
+      closeSuggestions();
+    }
+  });
 
   // ---- Buttons and shortcuts ----
 

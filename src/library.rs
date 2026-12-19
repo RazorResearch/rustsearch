@@ -52,7 +52,7 @@ impl Library {
     }
 
     #[cfg(test)]
-    fn in_memory() -> Self {
+    pub fn in_memory() -> Self {
         Self {
             history: Vec::new(),
             bookmarks: Vec::new(),
@@ -177,7 +177,8 @@ pub fn is_recordable(url: &str) -> bool {
         && !crate::whats_new::is_internal(url)
 }
 
-fn now() -> u64 {
+/// Unix time, in seconds.
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
