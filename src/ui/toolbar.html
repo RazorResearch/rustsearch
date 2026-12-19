@@ -32,7 +32,7 @@
   .strip { height: 38px; flex: none; display: flex; align-items: flex-end; }
   .logo { width: 16px; height: 16px; margin: 0 10px 11px 14px; color: var(--accent); flex: none; }
 
-  #tabs { display: flex; align-items: flex-end; min-width: 0; flex: 0 1 auto; height: 100%; }
+  #tabs { display: flex; align-items: flex-end; min-width: 0; flex: 0 1 auto; height: 100%; overflow: hidden; }
   .tab {
     /* width: 220px also sets the size the strip asks for, so tabs only shrink when needed. */
     position: relative; flex: 0 1 220px; width: 220px; min-width: 44px; height: 32px;
@@ -85,6 +85,14 @@
     flex: none; border: 0; border-radius: 13px; background: var(--accent); color: #fff; font-weight: 600;
   }
   #update.visible { display: flex; }
+  /* Narrow window: the title bar keeps room for the tabs. */
+  @media (max-width: 760px) {
+    #update { padding: 0 6px; width: 26px; justify-content: center; }
+    #update-label { display: none; }
+  }
+  @media (max-width: 580px) {
+    #home { display: none; }
+  }
   #update svg { width: 15px; height: 15px; stroke-width: 2.25; }
   #update:hover { filter: brightness(1.1); }
 
@@ -123,6 +131,7 @@
   form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   #site-icon { width: 15px; height: 15px; flex: none; color: var(--muted); stroke-width: 2; }
   #site-icon.secure { color: var(--secure); }
+  #site-icon.internal { color: var(--accent); stroke-width: 2.6; }
   input {
     flex: 1; min-width: 0; height: 100%; padding: 0;
     border: 0; outline: 0; background: transparent; color: var(--text); font: inherit;
@@ -250,6 +259,7 @@
     secure: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     insecure: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v4.5"/><path d="M12 16h.01"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+    internal: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
   };
   const GLOBE = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.5 2.4 3.6 5.2 3.6 8.5s-1.1 6.1-3.6 8.5c-2.5-2.4-3.6-5.2-3.6-8.5S9.5 5.9 12 3.5z"/></svg>';
   const CLOSE = '<svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1 1 9"/></svg>';
@@ -259,8 +269,10 @@
   function showSiteIcon(kind) {
     siteIcon.innerHTML = ICONS[kind];
     siteIcon.classList.toggle("secure", kind === "secure");
+    siteIcon.classList.toggle("internal", kind === "internal");
   }
   function iconForUrl(url) {
+    if (url.startsWith("rustsearch:")) return "internal";
     if (url.startsWith("https://")) return "secure";
     if (url.startsWith("http://")) return "insecure";
     return "search";
@@ -387,7 +399,14 @@
 
   function layoutTabs() {
     for (const el of tabEls.values()) el.classList.toggle("narrow", el.offsetWidth < 90);
+    tabsEl.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
+  // When even narrow tabs do not fit, the wheel scrolls the strip.
+  tabsEl.addEventListener("wheel", (e) => {
+    if (tabsEl.scrollWidth <= tabsEl.clientWidth) return;
+    tabsEl.scrollLeft += e.deltaY || e.deltaX;
+    e.preventDefault();
+  }, { passive: false });
   new ResizeObserver(layoutTabs).observe(tabsEl);
 
   // Called from Rust with the full tab list.
@@ -478,8 +497,12 @@
 
   // ---- Address bar ----
 
+  // The browser's own pages show as rustsearch://… whatever the platform serves them as.
+  const internalAddress = (url) =>
+    /^(https?:\/\/rustsearch\.nouveautes|rustsearch:\/\/nouveautes)\/?$/.test(url) ? "rustsearch://nouveautes" : url;
+
   function setAddress(url) {
-    const shown = url === "about:blank" ? "" : url;
+    const shown = url === "about:blank" ? "" : internalAddress(url);
     if (shown === currentUrl) return;
     currentUrl = shown;
     if (document.activeElement !== address) {

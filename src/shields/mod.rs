@@ -162,6 +162,9 @@ fn hiding_css<'a>(selectors: impl Iterator<Item = &'a String>) -> Option<String>
 
 /// The site a shields setting applies to: the page's host name, without `www.`.
 pub fn site_of(page_url: &str) -> Option<String> {
+    if crate::whats_new::is_internal(page_url) {
+        return None; // the browser's own pages are not sites
+    }
     let url = Url::parse(page_url).ok()?;
     if !matches!(url.scheme(), "http" | "https") {
         return None;

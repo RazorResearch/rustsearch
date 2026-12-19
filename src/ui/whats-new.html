@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nouveautés de rustsearch {{VERSION}}</title>
+<style>
+  /* The page is the browser's own material: graphite steel (#39393b) and rust orange
+     (#e8743a). The rust is generated from the version number, so every release rusts in
+     its own pattern. Bahnschrift is DIN 1451, the lettering stamped on steel plates. */
+  :root {
+    color-scheme: dark;
+    --steel: #39393b; --steel-dark: #2b2b2d; --bar: #4a4a4d; --field: #2e2e30;
+    --text: #f2efec; --muted: #b9b3ad; --accent: #e8743a; --rust: #a8481c; --line: rgb(255 255 255 / .1);
+    --stamp: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+    --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--steel-dark); }
+  body { margin: 0; color: var(--text); font: 17px/1.6 var(--body); overflow-x: hidden; }
+  /* The rusted sheet stays behind the opening only, and fades out under it, so the
+     sections below read on plain steel. */
+  #steel {
+    position: absolute; top: 0; left: 0; width: 100%; z-index: -1;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 140px), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 140px), transparent);
+  }
+  .lead, .kicker, .scroll { text-shadow: 0 1px 2px rgb(0 0 0 / .6), 0 0 16px rgb(43 43 45 / .8); }
+  svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---- Opening: the version number, stamped and rusted, cut by the edge ---- */
+  .hero {
+    position: relative; min-height: 100vh; padding: 9vh 7vw 0; display: flex; flex-direction: column;
+    overflow-x: clip;
+  }
+  .kicker {
+    font: 600 15px var(--stamp); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .kicker svg { width: 22px; height: 22px; color: var(--accent); stroke-width: 2.6; }
+  .number {
+    margin: 2vh 0 0 -1.2vw; white-space: nowrap; line-height: .78;
+    font-family: var(--stamp); font-weight: 700; font-stretch: 75%;
+    font-variation-settings: "wdth" 75, "wght" 700;
+    font-size: clamp(120px, 40vw, 720px); letter-spacing: -.035em;
+    color: var(--accent); background: var(--rust-texture, var(--accent)) center / cover;
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 2px 0 rgb(0 0 0 / .45));
+  }
+  .lead { max-width: min(560px, 100%); margin: 3vh 0 0; font-size: 21px; line-height: 1.55; color: var(--text); }
+  .lead b { color: var(--accent); font-weight: 600; }
+  .scroll {
+    margin-top: auto; padding: 4vh 0 5vh; font: 500 13px var(--stamp); letter-spacing: .14em;
+    text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 10px;
+  }
+  .scroll svg { width: 16px; height: 16px; stroke-width: 2; animation: nudge 2.4s ease-in-out infinite; }
+  @keyframes nudge { 50% { transform: translateY(4px); } }
+
+  /* ---- Features: text on the left, the real part of the interface hanging off the right ---- */
+  .feature {
+    position: relative; min-height: 88vh; display: grid; grid-template-columns: minmax(300px, 470px) minmax(0, 1fr);
+    align-items: center; gap: 6vw; padding: 8vh 7vw; overflow-x: clip;
+  }
+  .feature .copy { position: relative; z-index: 1; min-width: 0; overflow-wrap: break-word; }
+  .label { font: 600 13px var(--stamp); letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+  h2 {
+    margin: 10px 0 18px; font: 700 clamp(34px, 3.6vw, 52px)/1.05 var(--stamp);
+    font-variation-settings: "wdth" 85, "wght" 700; letter-spacing: -.01em;
+  }
+  .copy p { margin: 0 0 14px; color: var(--muted); }
+  .copy p strong { color: var(--text); font-weight: 600; }
+  .where { margin-top: 22px !important; padding-top: 16px; border-top: 1px solid var(--line); font-size: 15px; }
+  kbd {
+    display: inline-block; min-width: 26px; padding: 1px 7px; margin: 0 1px; border-radius: 6px;
+    border: 1px solid rgb(255 255 255 / .18); border-bottom-width: 2px; background: rgb(0 0 0 / .25);
+    font: 600 13px/1.6 var(--stamp); color: var(--text); text-align: center;
+  }
+  .part {
+    position: relative; justify-self: stretch; min-width: 0;
+    transform: translateY(40px); opacity: 0; transition: transform .9s cubic-bezier(.2, .7, .2, 1), opacity .9s;
+  }
+  .feature.seen .part { transform: none; opacity: 1; }
+  /* The parts are drawn at a fixed size, then scaled down to fit their column (see fitParts). */
+  .part > .scale { width: 760px; transform-origin: 0 0; }
+
+  /* The pieces of the browser, drawn at three times their size */
+  .chrome {
+    background: var(--bar); border: 1px solid var(--line); border-radius: 28px;
+    box-shadow: 0 30px 80px rgb(0 0 0 / .45), inset 0 1px 0 rgb(255 255 255 / .06);
+  }
+  .pill { display: flex; align-items: center; gap: 22px; height: 112px; padding: 0 40px; }
+  .field {
+    flex: 1; height: 80px; display: flex; align-items: center; gap: 20px; padding: 0 30px;
+    border-radius: 40px; background: var(--field); border: 2px solid var(--line);
+    font-size: 30px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .field span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .field svg { width: 34px; height: 34px; flex: none; stroke-width: 2; }
+  .big-icon { width: 96px; height: 96px; flex: none; position: relative; display: grid; place-items: center; }
+  .big-icon svg { width: 62px; height: 62px; stroke-width: 1.6; }
+
+  /* Shields */
+  .shield { color: var(--accent); }
+  .badge {
+    position: absolute; right: 4px; bottom: 6px; min-width: 44px; height: 40px; padding: 0 10px; border-radius: 20px;
+    background: var(--accent); color: #fff; font: 700 24px/40px var(--stamp); text-align: center;
+  }
+  .panel { margin-top: 22px; width: 620px; padding: 30px 34px; border-radius: 24px; }
+  .panel-row { display: flex; align-items: center; gap: 20px; }
+  .panel-row .site { flex: 1; font-size: 26px; font-weight: 600; }
+  .panel-row .site small { display: block; font-size: 19px; font-weight: 400; color: var(--muted); }
+  .switch { width: 84px; height: 46px; border-radius: 23px; background: var(--accent); position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; border-radius: 50%; background: #fff; }
+  .count { margin-top: 22px; display: flex; align-items: baseline; gap: 16px; padding: 18px 22px; border-radius: 16px; background: var(--steel); }
+  .count b { font: 700 64px/1 var(--stamp); color: var(--accent); }
+  .count span { font-size: 21px; color: var(--muted); }
+
+  /* Fingerprint: what a site reads */
+  .readout { width: 680px; padding: 36px 40px; border-radius: 24px; font-size: 24px; }
+  .readout h3 { margin: 0 0 22px; font: 600 16px var(--stamp); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .readout .row { display: grid; grid-template-columns: 220px 1fr; gap: 20px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .readout .key { color: var(--muted); }
+  .readout .real { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--accent); text-decoration-thickness: 3px; }
+  .readout .seen { display: block; color: var(--text); font-weight: 600; }
+  .readout .hash { font-family: Consolas, "Cascadia Mono", monospace; letter-spacing: .02em; }
+
+  /* Bookmarks */
+  .star { color: var(--accent); }
+  .star svg { fill: var(--accent); }
+  .history { margin-top: 22px; width: 640px; padding: 26px 30px; border-radius: 24px; }
+  .history h3 { margin: 0 0 8px 6px; font: 600 17px var(--stamp); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .history .row { display: flex; align-items: center; gap: 20px; padding: 14px 8px; font-size: 22px; }
+  .history .row + .row { border-top: 1px solid var(--line); }
+  .dot { width: 28px; height: 28px; border-radius: 8px; flex: none; display: grid; place-items: center; color: #fff; font: 700 16px var(--stamp); }
+  .history .title { flex: 1; min-width: 0; }
+  .history .title small { display: block; font-size: 17px; color: var(--muted); }
+  .history time { color: var(--muted); font-size: 19px; font-variant-numeric: tabular-nums; }
+
+  /* Downloads */
+  .ring-wrap { display: flex; align-items: center; gap: 44px; padding: 40px 44px; width: 760px; border-radius: 28px; }
+  .ring { width: 190px; height: 190px; flex: none; position: relative; }
+  .ring svg.track { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ring circle { stroke-width: 9; }
+  .ring .fill { stroke: var(--accent); transform: rotate(-90deg); transform-origin: center; stroke-dasharray: 534; stroke-dashoffset: 534; transition: stroke-dashoffset 2.2s cubic-bezier(.3, .6, .2, 1) .3s; }
+  .feature.seen .ring .fill { stroke-dashoffset: 203; }
+  .ring .arrow { position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent); }
+  .ring .arrow svg { width: 70px; height: 70px; stroke-width: 2.2; }
+  .file-name { font-size: 28px; font-weight: 600; }
+  .file-meta { margin-top: 6px; font-size: 22px; color: var(--muted); }
+  .bar { margin-top: 18px; height: 12px; border-radius: 6px; background: var(--field); overflow: hidden; }
+  .bar span { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--accent); transition: width 2.2s cubic-bezier(.3, .6, .2, 1) .3s; }
+  .feature.seen .bar span { width: 62%; }
+
+  /* Search engine */
+  .engines { margin-top: 22px; display: flex; gap: 16px; flex-wrap: wrap; width: 720px; }
+  .engine { display: flex; align-items: center; gap: 14px; padding: 16px 22px 16px 16px; border-radius: 18px; font-size: 22px; font-weight: 600; }
+  .engine .dot { width: 38px; height: 38px; border-radius: 11px; font-size: 21px; }
+  .engine.on { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+  /* ---- And also, then the end ---- */
+  .also { padding: 10vh 7vw 6vh; max-width: calc(560px + 14vw); }
+  .also p { margin: 0 0 16px; color: var(--muted); font-size: 19px; }
+  .also p:first-of-type { color: var(--text); }
+  .end { padding: 0 7vw 12vh; font-size: 15px; color: var(--muted); }
+  .end a { color: var(--accent); text-underline-offset: 3px; }
+
+  @media (max-width: 900px) {
+    .feature { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 5vh; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .part, .ring .fill, .bar span { transition: none; }
+    .scroll svg { animation: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="steel" aria-hidden="true"></canvas>
+
+<header class="hero">
+  <div class="kicker">
+    <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5"/></svg>
+    rustsearch · mise à jour
+  </div>
+  <div class="number" id="number" aria-label="Version {{VERSION}}">{{SHORT_VERSION}}</div>
+  <p class="lead">
+    Le petit bouclier à droite de la barre d'adresse <b>arrête maintenant les pubs et les pisteurs</b>
+    avant qu'ils ne se chargent. Le reste de cette version sert à retrouver ce que vous avez vu,
+    téléchargé ou mis de côté.
+  </p>
+  <div class="scroll">
+    <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg>
+    Ce qui a changé
+  </div>
+</header>
+
+<section class="feature">
+  <div class="copy">
+    <div class="label">Boucliers</div>
+    <h2>Les pubs ne se chargent plus</h2>
+    <p>Chaque requête d'une page passe par EasyList et EasyPrivacy, les listes qu'utilise aussi
+      uBlock Origin. Ce qui correspond est arrêté <strong>avant de quitter votre ordinateur</strong>.</p>
+    <p>Le chiffre sur le bouclier compte ce qui a été bloqué sur la page ouverte.</p>
+    <p class="where">Un clic sur le bouclier ouvre le panneau. Si un site s'affiche mal, un
+      interrupteur coupe les boucliers pour lui seul. Disponible sous Windows.</p>
+  </div>
+  <div class="part">
+    <div class="chrome pill">
+      <div class="field">
+        <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        https://www.lemonde.fr/
+      </div>
+      <div class="big-icon shield">
+        <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.9 7 9.5 4.1-1.6 7-5.2 7-9.5V6z"/></svg>
+        <span class="badge">26</span>
+      </div>
+    </div>
+    <div class="chrome panel">
+      <div class="panel-row">
+        <div class="site">lemonde.fr<small>Boucliers activés pour ce site</small></div>
+        <div class="switch"></div>
+      </div>
+      <div class="count"><b>26</b><span>pubs et traqueurs bloqués</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <div class="label">Empreinte numérique</div>
+    <h2>Les sites voient une machine un peu différente</h2>
+    <p>Pour vous reconnaître sans cookie, certains scripts dessinent une image invisible et
+      relisent ses pixels, ou demandent le nom de votre carte graphique.</p>
+    <p>rustsearch glisse dans ces réponses un bruit que personne ne voit. <strong>Chaque site
+      reçoit ses propres valeurs</strong>, et elles changent à chaque démarrage : deux sites ne
+      peuvent plus comparer leurs notes.</p>
+    <p class="where">Toujours actif, sur tous les systèmes. Il suit l'interrupteur des boucliers.</p>
+  </div>
+  <div class="part">
+    <div class="chrome readout">
+      <h3>Ce que lit un script de pistage</h3>
+      <div class="row"><span class="key">Carte graphique</span>
+        <span><span class="real">le vrai modèle</span><span class="seen">ANGLE (Generic GPU)</span></span></div>
+      <div class="row"><span class="key">Processeur</span>
+        <span><span class="real">12 cœurs</span><span class="seen">5 cœurs</span></span></div>
+      <div class="row"><span class="key">Dessin canvas</span>
+        <span><span class="real">la vraie valeur</span><span class="seen hash" id="hash">········</span></span></div>
+    </div>
+  </div>
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <div class="label">Favoris et historique</div>
+    <h2>Une étoile dans la barre d'adresse</h2>
+    <p>Elle met la page dans vos favoris. Le bouton juste à droite du bouclier ouvre vos favoris
+      et votre historique, rangé par jour, avec une recherche.</p>
+    <p>Tout reste dans un fichier sur votre ordinateur.</p>
+    <p class="where"><kbd>Ctrl</kbd>+<kbd>D</kbd> ajoute la page, <kbd>Ctrl</kbd>+<kbd>H</kbd>
+      ouvre l'historique.</p>
+  </div>
+  <div class="part">
+    <div class="chrome pill">
+      <div class="field">
+        <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        https://doc.rust-lang.org/book/
+        <span class="big-icon star" style="margin-left:auto;width:60px;height:60px">
+          <svg viewBox="0 0 24 24" style="width:40px;height:40px"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+        </span>
+      </div>
+    </div>
+    <div class="chrome history">
+      <h3>Aujourd'hui</h3>
+      <div class="row"><span class="dot" style="background:#de5833">D</span>
+        <span class="title">rust wry webview<small>duckduckgo.com</small></span><time>14:02</time></div>
+      <div class="row"><span class="dot" style="background:#b7410e">R</span>
+        <span class="title">The Rust Programming Language<small>doc.rust-lang.org</small></span><time>13:47</time></div>
+    </div>
+  </div>
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <div class="label">Téléchargements</div>
+    <h2>Un anneau autour de la flèche</h2>
+    <p>Il se remplit pendant qu'un fichier arrive. Le panneau s'ouvre tout seul au départ et
+      montre ce qui reste à recevoir.</p>
+    <p>Une fois le fichier là, un clic l'ouvre ; à côté, un bouton montre le dossier où il
+      se trouve.</p>
+    <p class="where"><kbd>Ctrl</kbd>+<kbd>J</kbd> rouvre la liste. Les fichiers vont dans
+      votre dossier Téléchargements.</p>
+  </div>
+  <div class="part">
+    <div class="chrome ring-wrap">
+      <div class="ring">
+        <svg class="track" viewBox="0 0 190 190"><circle cx="95" cy="95" r="85" stroke="rgb(255 255 255 / .1)"/><circle class="fill" cx="95" cy="95" r="85"/></svg>
+        <div class="arrow"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg></div>
+      </div>
+      <div style="flex:1">
+        <div class="file-name">debian-13-netinst.iso</div>
+        <div class="file-meta">412 Mo sur 664 Mo</div>
+        <div class="bar"><span></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <div class="label">Recherche</div>
+    <h2>DuckDuckGo n'est plus imposé</h2>
+    <p>La roue dentée, tout au bout de la barre, ouvre les paramètres. Un autre moteur peut y
+      prendre sa place, ou n'importe lequel dont vous collez l'adresse.</p>
+    <p>Sa page d'accueil devient aussi celle du navigateur.</p>
+    <p class="where">Le moteur choisi s'affiche dans la barre d'adresse vide.</p>
+  </div>
+  <div class="part">
+    <div class="chrome pill">
+      <div class="field">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+        Rechercher avec Qwant ou saisir une adresse
+      </div>
+    </div>
+    <div class="engines">
+      <div class="chrome engine"><span class="dot" style="background:#de5833">D</span>DuckDuckGo</div>
+      <div class="chrome engine"><span class="dot" style="background:#fb542b">B</span>Brave Search</div>
+      <div class="chrome engine"><span class="dot" style="background:#6573ff">S</span>Startpage</div>
+      <div class="chrome engine on"><span class="dot" style="background:#5c97ff">Q</span>Qwant</div>
+      <div class="chrome engine"><span class="dot" style="background:#3a9a5b">E</span>Ecosia</div>
+      <div class="chrome engine"><span class="dot" style="background:#4285f4">G</span>Google</div>
+      <div class="chrome engine"><span class="dot" style="background:#00809d">B</span>Bing</div>
+    </div>
+  </div>
+</section>
+
+<section class="also">
+  <div class="label">Aussi dans cette version</div>
+  <p>Les onglets se déplacent à la souris, et <kbd>Ctrl</kbd>+<kbd>Tab</kbd> passe de l'un à l'autre.</p>
+  <p>rustsearch s'installe avec un vrai installeur, sans droits d'administrateur, et se met à jour
+    tout seul depuis GitHub. Au démarrage, il propose de devenir votre navigateur par défaut ;
+    une case permet de ne plus jamais le demander.</p>
+</section>
+
+<footer class="end">
+  Chaque changement est détaillé dans le
+  <a href="https://github.com/RazorResearch/rustsearch/blob/main/CHANGELOG.md">journal des modifications</a>.
+</footer>
+
+<script>
+(() => {
+  "use strict";
+  const VERSION = "{{VERSION}}";
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- Seeded noise: the version number decides where the rust grows ----
+  let seed0 = 2166136261;
+  for (const ch of VERSION) seed0 = Math.imul(seed0 ^ ch.charCodeAt(0), 16777619);
+  let s = seed0;
+  const reseed = (k) => { s = (seed0 + Math.imul(k, 0x9e3779b1)) | 0; };
+  const rand = () => {
+    s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d); s = Math.imul(s ^ (s >>> 12), 0x297a2d39);
+    return ((s ^= s >>> 15) >>> 0) / 4294967296;
+  };
+  const GRID = 64;
+  const lattice = Float32Array.from({ length: GRID * GRID }, rand);
+  const smooth = (t) => t * t * (3 - 2 * t);
+  const value = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = smooth(x - xi), yf = smooth(y - yi);
+    const at = (i, j) => lattice[((j & (GRID - 1)) * GRID) + (i & (GRID - 1))];
+    const a = at(xi, yi), b = at(xi + 1, yi), c = at(xi, yi + 1), d = at(xi + 1, yi + 1);
+    return a + (b - a) * xf + (c - a) * yf + (a - b - c + d) * xf * yf;
+  };
+  const fbm = (x, y) => {
+    let sum = 0, amp = .5, f = 1;
+    for (let o = 0; o < 5; o++) { sum += amp * value(x * f, y * f); f *= 2.03; amp *= .5; }
+    return sum;
+  };
+
+  // Rust colors, from deep pits to the fresh orange of the interface.
+  const RUST = [[58, 26, 14], [96, 40, 18], [140, 58, 24], [176, 78, 32], [214, 104, 50], [232, 124, 66]];
+  const rustColor = (t) => {
+    const x = Math.min(.999, Math.max(0, t)) * (RUST.length - 1), i = Math.floor(x), f = x - i;
+    return RUST[i].map((c, k) => c + (RUST[i + 1][k] - c) * f);
+  };
+
+  // ---- The steel background, with rust spreading in from the edges ----
+  const canvas = document.getElementById("steel");
+  const ctx = canvas.getContext("2d");
+  const SCALE = 0.5; // drawn at half size: the grain stays, the cost halves
+  let W, H, field, edge, speck, tone, image, steelBase;
+
+  function prepare() {
+    reseed(1); // the same rust on every resize
+    const hero = document.querySelector(".hero");
+    W = Math.ceil(innerWidth * SCALE); H = Math.ceil(hero.offsetHeight * SCALE);
+    canvas.width = W; canvas.height = H;
+    canvas.style.height = hero.offsetHeight + "px";
+    // Where the words of the opening really are, so the rust leaves them on bare steel.
+    const words = [".kicker", ".lead"].map((s) => document.querySelector(s).getBoundingClientRect());
+    const textRight = Math.min(.97, (Math.max(...words.map((r) => r.right)) + 24) / innerWidth);
+    const textTop = (words[0].top + scrollY - 24) / hero.offsetHeight;
+    const textBottom = (words[1].bottom + scrollY + 24) / hero.offsetHeight;
+    field = new Float32Array(W * H); edge = new Float32Array(W * H); speck = new Float32Array(W * H);
+    tone = new Float32Array(W * H);
+    // The text column (left) stays mostly clean, so the words read on bare steel.
+    const ox = rand() * 50, oy = rand() * 50;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      field[i] = fbm(ox + x / 90, oy + y / 90);
+      // Rust starts at the edges and the corners, where water stays.
+      // Water runs down and to the right of the sheet: the rust is heaviest there.
+      const u = x / W, v = y / H;
+      const inColumn = u > .02 && u < textRight && v > textTop && v < textBottom
+        ? Math.min(1, (u - .02) * 14, (textRight - u) * 14, (v - textTop) * 14, (textBottom - v) * 14) : 0;
+      edge[i] = Math.max(0, .05 - v, .06 - u, .15 - (1 - u), .2 - (1 - v)) * 2.8
+        - inColumn * .45;
+      speck[i] = rand();
+      tone[i] = fbm(ox * 3 + x / 9, oy * 3 + y / 9);
+    }
+    // Brushed steel: fine horizontal strokes, each a little different.
+    const steel = document.createElement("canvas");
+    steel.width = W; steel.height = H;
+    const g = steel.getContext("2d");
+    g.fillStyle = "#333335"; g.fillRect(0, 0, W, H);
+    for (let n = 0; n < H * 3; n++) {
+      const y = rand() * H, len = 40 + rand() * W * .6, x = rand() * W - len / 2;
+      const light = rand() < .5;
+      g.strokeStyle = light ? `rgba(255,255,255,${rand() * .035})` : `rgba(0,0,0,${rand() * .06})`;
+      g.lineWidth = .5 + rand() * .8;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y + (rand() - .5) * .8); g.stroke();
+    }
+    // A slow fall-off of light from the top left, as on a sheet under a lamp.
+    const shade = g.createRadialGradient(W * .2, H * .1, 0, W * .2, H * .1, Math.max(W, H) * 1.1);
+    shade.addColorStop(0, "rgba(255,255,255,.05)"); shade.addColorStop(1, "rgba(0,0,0,.22)");
+    g.fillStyle = shade; g.fillRect(0, 0, W, H);
+    steelBase = g.getImageData(0, 0, W, H).data;
+    image = ctx.createImageData(W, H);
+  }
+
+  // `growth` goes from 0 to 1 as the rust spreads.
+  function draw(growth) {
+    const out = image.data;
+    for (let i = 0, n = W * H; i < n; i++) {
+      const p = i * 4;
+      let r = steelBase[p], g = steelBase[p + 1], b = steelBase[p + 2];
+      const level = field[i] * .9 + edge[i] - 1 + growth * .47; // > 0 means rust
+      if (level > 0) {
+        // Fresh orange at the front, old dark brown where it has eaten in.
+        const depth = Math.min(1, level * 7);
+        const [cr, cg, cb] = rustColor(.82 - depth * .6 + (tone[i] - .5) * .9 + (speck[i] - .5) * .12);
+        const cover = Math.min(1, level * 14) * (speck[i] > .04 ? 1 : .35); // pitted, broken edge
+        r += (cr - r) * cover; g += (cg - g) * cover; b += (cb - b) * cover;
+      } else if (level > -.05 && speck[i] > .985) {
+        // Loose flakes just ahead of the rust front.
+        r = 150; g = 66; b = 28;
+      }
+      out[p] = r; out[p + 1] = g; out[p + 2] = b; out[p + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+
+  function spread() {
+    if (reduced) { draw(1); return; }
+    const start = performance.now(), DURATION = 1800;
+    const frame = (now) => {
+      const t = Math.min(1, (now - start) / DURATION);
+      draw(1 - Math.pow(1 - t, 3));
+      if (t < 1) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  // ---- The rust texture that fills the version number ----
+  function numberTexture() {
+    reseed(2);
+    const c = document.createElement("canvas");
+    c.width = 480; c.height = 320;
+    const g = c.getContext("2d"), img = g.createImageData(480, 320), d = img.data;
+    const ox = rand() * 50, oy = rand() * 50;
+    for (let y = 0; y < 320; y++) for (let x = 0; x < 480; x++) {
+      const n = fbm(ox + x / 46, oy + y / 46), grain = rand();
+      const [r, gg, b] = rustColor(.25 + n * .95 + (grain - .5) * .25);
+      const p = (y * 480 + x) * 4;
+      d[p] = r; d[p + 1] = gg; d[p + 2] = b; d[p + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    document.getElementById("number").style.setProperty("--rust-texture", `url(${c.toDataURL()})`);
+  }
+
+  // A real canvas fingerprint, computed here the way tracking scripts do. In rustsearch this
+  // page gets the noise like any site, so this is the scrambled value a tracker would read.
+  function pageHash() {
+    const c = document.createElement("canvas");
+    c.width = 240; c.height = 60;
+    const g = c.getContext("2d");
+    g.textBaseline = "top"; g.font = "16px Arial"; g.fillStyle = "#f60"; g.fillRect(100, 1, 62, 20);
+    g.fillStyle = "#069"; g.fillText("rustsearch " + VERSION, 2, 15);
+    g.fillStyle = "rgba(102,204,0,.7)"; g.fillText("rustsearch " + VERSION, 4, 17);
+    const data = c.toDataURL();
+    let h = 0;
+    for (let i = 0; i < data.length; i++) h = (Math.imul(h, 31) + data.charCodeAt(i)) | 0;
+    document.getElementById("hash").textContent = (h >>> 0).toString(16).padStart(8, "0");
+  }
+
+  // Each part keeps its drawn proportions and shrinks to fit its column, so nothing
+  // leaves the window and no text is cut, whatever the window's size.
+  const DESIGN = 760;
+  const parts = [...document.querySelectorAll(".part")].map((part) => {
+    const scale = document.createElement("div");
+    scale.className = "scale";
+    scale.append(...part.childNodes);
+    part.append(scale);
+    return [part, scale];
+  });
+  function fitParts() {
+    for (const [part, scale] of parts) {
+      const room = part.clientWidth;
+      const width = Math.max(DESIGN, room);
+      scale.style.width = width + "px";
+      scale.style.zoom = Math.min(1, room / width);
+    }
+  }
+  fitParts();
+  new ResizeObserver(fitParts).observe(document.body);
+
+  numberTexture();
+  pageHash();
+  prepare();
+  spread();
+  let resizeTimer;
+  addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { prepare(); draw(1); }, 150);
+  });
+
+  // Each part of the interface slides in when it reaches the screen.
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { e.target.classList.add("seen"); seen.unobserve(e.target); }
+  }, { threshold: .3 });
+  document.querySelectorAll(".feature").forEach((f) => seen.observe(f));
+})();
+</script>
+</body>
+</html>

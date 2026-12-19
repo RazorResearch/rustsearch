@@ -64,7 +64,16 @@
   .hint code { color: var(--text); }
   .error { color: var(--danger); }
 
-  footer { padding: 10px 16px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  footer {
+    display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px;
+    border-top: 1px solid var(--line); color: var(--muted); font-size: 12px;
+  }
+  footer span { flex: 1; }
+  #whats-new {
+    height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--accent); font-weight: 600;
+  }
+  #whats-new:hover { background: var(--hover); }
 </style>
 </head>
 <body>
@@ -81,7 +90,7 @@
       <div class="hint" id="hint">Mettez <code>%s</code> à l'endroit de la recherche.</div>
     </div>
   </main>
-  <footer id="version"></footer>
+  <footer><span id="version"></span><button id="whats-new">Voir les nouveautés</button></footer>
 <script>
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const $ = (id) => document.getElementById(id);
@@ -145,6 +154,7 @@
     return b;
   }
 
+  $("whats-new").addEventListener("click", () => send({ cmd: "openwhatsnew" }));
   $("custom-form").addEventListener("submit", (e) => {
     e.preventDefault();
     send({ cmd: "setcustomsearch", template: $("custom-url").value });

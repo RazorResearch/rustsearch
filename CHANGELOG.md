@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- "What's new" page, opened in a tab on the first launch of a new version (installed
+  builds), at `rustsearch://nouveautes`, and from the settings panel. Its rusted steel
+  background is generated from the version number.
+- Narrow windows: the update button shrinks to its icon, the home button hides, extra tabs
+  are clipped and scroll with the mouse wheel instead of sliding under the title bar buttons.
+  The window's minimum height is now 360 px, so panels always fit.
 - Choice of search engine in a new settings panel: DuckDuckGo, Brave Search, Startpage,
   Qwant, Ecosia, Google, Bing or a custom address with `%s`. The engine's home page is the
   home page, and the address bar shows which engine searches.

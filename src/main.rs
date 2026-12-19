@@ -26,6 +26,7 @@ mod search;
 mod shields;
 mod tabs;
 mod updater;
+mod whats_new;
 
 use std::{
     cell::RefCell,
@@ -221,6 +222,8 @@ enum Command {
     SetCustomSearch {
         template: String,
     },
+    /// From the settings panel: opens the "what's new" page.
+    OpenWhatsNew,
     ToggleShields,
     PanelReady,
     ClosePanel,
@@ -359,7 +362,7 @@ fn main() -> Result<()> {
         .with_decorations(false)
         .with_theme(Some(Theme::Dark))
         .with_inner_size(LogicalSize::new(1200.0, 800.0))
-        .with_min_inner_size(LogicalSize::new(480.0, 240.0));
+        .with_min_inner_size(LogicalSize::new(480.0, 360.0));
     #[cfg(windows)]
     let builder = {
         use tao::platform::windows::WindowBuilderExtWindows;
@@ -405,6 +408,8 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let start = if args.is_empty() {
         browser.search.home_url()
+    } else if let Some(page) = whats_new::load_url(&args.join(" ")) {
+        page.to_owned()
     } else {
         navigation::resolve_launch_arg(&args.join(" "), &browser.search).into()
     };
@@ -412,6 +417,10 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     if let Some(tab) = browser.tabs.active() {
         log_err(shields::webview2::set_strict_tracking_prevention(&tab.view));
+    }
+    // The first launch of a new version shows what changed, in a tab of its own.
+    if whats_new::should_open() {
+        browser.open_tab(whats_new::URL)?;
     }
 
     if default_browser::is_supported() {
@@ -616,6 +625,10 @@ impl Browser {
             Command::SetSearchEngine { id } => {
                 self.search.select(&id);
                 self.push_settings(None);
+            }
+            Command::OpenWhatsNew => {
+                self.close_panel();
+                log_err(self.open_tab(whats_new::URL));
             }
             Command::SetCustomSearch { template } => {
                 let error = self.search.select_custom(&template).err();
@@ -823,7 +836,8 @@ impl Browser {
             unreachable!("layout() returns logical bounds");
         };
         let left = (inset + x - width).max(inset);
-        let height = height.min(content_size.height - 8.0).max(160.0);
+        // Never taller than the page area, or the panel's bottom buttons fall off the window.
+        let height = height.min(content_size.height - 8.0).max(120.0);
         let bounds = Rect {
             position: dpi::LogicalPosition::new(left, inset + TOOLBAR_HEIGHT - 2.0).into(),
             size: dpi::LogicalSize::new(width, height).into(),
@@ -985,6 +999,9 @@ impl Browser {
 fn navigate(content: &WebView, cmd: Command, search: &search::Search) -> wry::Result<()> {
     match cmd {
         Command::Navigate { input } => {
+            if let Some(page) = whats_new::load_url(&input) {
+                return content.load_url(page);
+            }
             let url = navigation::resolve_input(&input, search);
             let clean = shields::privacy::strip_tracking_params(url.as_str());
             content.load_url(clean.as_deref().unwrap_or(url.as_str()))
@@ -1099,6 +1116,9 @@ fn build_content(
     };
     let webview = builder
         .with_bounds(bounds)
+        .with_custom_protocol(whats_new::SCHEME.into(), |_, request| {
+            whats_new::serve(&request)
+        })
         .with_initialization_script(PAGE_JS)
         .with_ipc_handler(move |request| {
             let url = request.uri().to_string();

@@ -174,6 +174,7 @@ pub fn is_recordable(url: &str) -> bool {
     ["http://", "https://", "file://"]
         .iter()
         .any(|scheme| url.starts_with(scheme))
+        && !crate::whats_new::is_internal(url)
 }
 
 fn now() -> u64 {

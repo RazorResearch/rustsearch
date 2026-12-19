@@ -54,6 +54,8 @@ it easy to read, hack on and extend.
 - **Choice of search engine**: DuckDuckGo (default), Brave Search, Startpage, Qwant, Ecosia,
   Google, Bing, or any engine from its address (`https://example.com/search?q=%s`), picked in
   the settings panel (gear button). Its home page is also the browser's home page.
+- **What's new page**: after an update, the first launch opens `rustsearch://nouveautes`,
+  a page that walks through the release; it can be reopened from the settings panel.
 - **Dark interface** built on a single graphite gray (`#39393b`) with an orange accent.
 - **Automatic updates** (Windows): new releases are downloaded from GitHub, checked against
   their SHA-256 checksum and installed in the background; a button offers to restart.
