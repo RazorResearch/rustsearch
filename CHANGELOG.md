@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-19
+
 ### Added
 
 - Address bar suggestions from bookmarks and history: type part of an address or a title
@@ -99,6 +101,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App icon drawn in code, exported to `assets/` by `cargo run --example export_icon`.
 - Discord Rich Presence with a link to the GitHub repository.
 
-[Unreleased]: https://github.com/RazorResearch/rustsearch/compare/V0.2.1...HEAD
+[Unreleased]: https://github.com/RazorResearch/rustsearch/compare/V0.2.3...HEAD
+[0.2.3]: https://github.com/RazorResearch/rustsearch/compare/V0.2.1...V0.2.3
 [0.2.1]: https://github.com/RazorResearch/rustsearch/compare/V0.2.0...V0.2.1
 [0.2.0]: https://github.com/RazorResearch/rustsearch/releases/tag/V0.2.0
