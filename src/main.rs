@@ -25,6 +25,7 @@ mod permissions;
 mod profile;
 mod search;
 mod shields;
+mod system;
 mod tabs;
 mod updater;
 mod whats_new;

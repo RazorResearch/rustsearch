@@ -186,10 +186,7 @@ mod platform {
     /// Opens Settings on rustsearch's default apps page, where the user confirms.
     pub fn make_default() -> io::Result<()> {
         register()?;
-        std::process::Command::new("explorer.exe")
-            .arg(format!("ms-settings:defaultapps?registeredAppUser={APP}"))
-            .spawn()?;
-        Ok(())
+        crate::system::open(&format!("ms-settings:defaultapps?registeredAppUser={APP}"))
     }
 
     fn notify_association_change() {

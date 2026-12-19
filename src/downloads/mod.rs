@@ -342,13 +342,7 @@ pub fn browser_url(path: &str) -> Option<String> {
 }
 
 pub fn open(path: &str) {
-    #[cfg(windows)]
-    let result = std::process::Command::new("explorer.exe").arg(path).spawn();
-    #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(path).spawn();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let result = std::process::Command::new("xdg-open").arg(path).spawn();
-    if let Err(err) = result {
+    if let Err(err) = crate::system::open(path) {
         eprintln!("downloads: could not open {path}: {err}");
     }
 }

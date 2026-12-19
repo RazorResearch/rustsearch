@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the window, and from the downloads panel. On Windows rustsearch is offered under "Open
   with" for PDF files and can be chosen as the default PDF reader; the uninstaller removes it.
 
+### Fixed
+
+- "Set as default" opened the Documents folder instead of the Windows default apps settings.
+  Links to other applications and downloaded files are opened the same, more reliable way.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

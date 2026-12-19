@@ -210,13 +210,7 @@ pub fn may_launch(uri: &str) -> bool {
 /// Starts the application the system has for `uri` (after the user agreed).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn launch(uri: &str) {
-    #[cfg(windows)]
-    let result = std::process::Command::new("explorer.exe").arg(uri).spawn();
-    #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(uri).spawn();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let result = std::process::Command::new("xdg-open").arg(uri).spawn();
-    if let Err(err) = result {
+    if let Err(err) = crate::system::open(uri) {
         eprintln!("permissions: could not open {uri}: {err}");
     }
 }
